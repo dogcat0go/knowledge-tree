@@ -1,0 +1,6 @@
+node_modules/
+dist/
+
+# 由 scripts/build-content.mjs 生成
+apps/web/public/data/
+apps/web/public/content/

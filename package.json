@@ -1,0 +1,16 @@
+{
+  "name": "knowledge-tree",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "build:content": "node scripts/build-content.mjs",
+    "dev": "npm run build:content && npm run dev --workspace web",
+    "build": "npm run build:content && npm run build --workspace web"
+  },
+  "devDependencies": {
+    "gray-matter": "^4.0.3"
+  }
+}
