@@ -1,14 +1,24 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { VueFlow } from "@vue-flow/core";
-import type { Edge, Node, NodeMouseEvent } from "@vue-flow/core";
+import { VueFlow, useVueFlow } from "@vue-flow/core";
+import type { Edge, Node, NodeDragEvent, NodeMouseEvent } from "@vue-flow/core";
 import { Background } from "@vue-flow/background";
 import { Controls } from "@vue-flow/controls";
 import SkillNode from "./SkillNode.vue";
 import type { TreeNode } from "../types";
 
-const props = defineProps<{ root: TreeNode; selectedId: string | null }>();
-const emit = defineEmits<{ select: [id: string] }>();
+const props = defineProps<{
+  root: TreeNode;
+  selectedId: string | null;
+  editable?: boolean;
+}>();
+const emit = defineEmits<{
+  select: [id: string];
+  /** 拖放结束：target 为 null 表示没落在任何节点上 */
+  drop: [payload: { source: TreeNode; target: TreeNode | null; alt: boolean }];
+}>();
+
+const { getIntersectingNodes } = useVueFlow();
 
 const COL_W = 320;
 const ROW_H = 110;
@@ -68,6 +78,16 @@ const graph = computed(() => {
 function onNodeClick(e: NodeMouseEvent) {
   emit("select", e.node.id);
 }
+
+function onNodeDragStop(e: NodeDragEvent) {
+  if (!props.editable) return;
+  const hit = (e.intersections ?? getIntersectingNodes(e.node))[0];
+  emit("drop", {
+    source: e.node.data as TreeNode,
+    target: hit ? (hit.data as TreeNode) : null,
+    alt: (e.event as MouseEvent).altKey ?? false,
+  });
+}
 </script>
 
 <template>
@@ -77,11 +97,12 @@ function onNodeClick(e: NodeMouseEvent) {
     :edges="graph.edges"
     :min-zoom="0.2"
     :max-zoom="2"
-    :nodes-draggable="false"
+    :nodes-draggable="editable === true"
     :nodes-connectable="false"
     :edges-updatable="false"
     fit-view-on-init
     @node-click="onNodeClick"
+    @node-drag-stop="onNodeDragStop"
   >
     <Background :gap="26" pattern-color="#2c3444" />
     <Controls :show-interactive="false" position="bottom-right" />

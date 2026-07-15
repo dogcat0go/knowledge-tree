@@ -11,6 +11,8 @@ const LEVEL_NAMES = ["项目", "1 阶", "2 阶", "3 阶"];
   <div
     class="skill-node"
     :class="[`lv-${Math.min(node.level, 3)}`, { active }]"
+    role="button"
+    :aria-label="node.title"
   >
     <Handle type="target" :position="Position.Left" />
     <span class="skill-badge">{{ LEVEL_NAMES[Math.min(node.level, 3)] }}</span>

@@ -9,6 +9,7 @@ import type { Project, TreeNode } from "../types";
 const route = useRoute();
 const router = useRouter();
 const project = ref<Project | null>(null);
+const isDev = import.meta.env.DEV;
 
 loadProjects().then((ps) => {
   project.value = ps.find((p) => p.id === route.params.project) ?? null;
@@ -45,6 +46,13 @@ function close() {
       @select="select"
     />
     <p v-else class="tree-loading">加载中…</p>
+    <RouterLink
+      v-if="project && isDev"
+      :to="`/admin/${project.id}`"
+      class="admin-link"
+    >
+      管理模式
+    </RouterLink>
     <NodeDrawer :node="selected" @close="close" />
   </div>
 </template>

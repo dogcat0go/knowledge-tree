@@ -2,6 +2,8 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { defineConfig, type Plugin } from "vite";
 import vue from "@vitejs/plugin-vue";
+// @ts-expect-error 无类型声明的本地 mjs 模块
+import { adminApi } from "../../scripts/admin-api.mjs";
 
 const CONTENT_DIR = path.resolve(import.meta.dirname, "../../content");
 const BUILD_SCRIPT = path.resolve(
@@ -46,5 +48,5 @@ function contentWatcher(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [vue(), contentWatcher()],
+  plugins: [vue(), contentWatcher(), adminApi() as Plugin],
 });

@@ -23,6 +23,8 @@ function parseMd(file) {
  */
 function splitSections(node) {
   const parts = node.content.split(/^(?=## )/m);
+  // 正文直接以 ## 开头时，split 不会产生空的首片段，手动补上空介绍段
+  if (parts[0].startsWith("## ")) parts.unshift("");
   if (parts.length <= 1) return;
   node.content = parts[0].trim();
   node.children = parts.slice(1).map((chunk, i) => {
@@ -46,6 +48,7 @@ function splitSections(node) {
     }
     return {
       id: `${node.id}#${attrs.id ?? i + 1}`,
+      kind: "section",
       title: heading,
       level: attrs.level ? Number(attrs.level) : node.level,
       order: i + 1,
@@ -74,6 +77,7 @@ function buildChildren(absDir, relDir) {
         : { meta: {}, body: "" };
       nodes.push({
         id: entry.name,
+        kind: "branch",
         title: meta.title ?? entry.name,
         level: meta.level ?? 1,
         order: meta.order ?? 0,
@@ -88,8 +92,27 @@ function buildChildren(absDir, relDir) {
       entry.name !== "project.md"
     ) {
       const { meta, body } = parseMd(path.join(absDir, entry.name));
+      const id = entry.name.replace(/\.md$/, "");
+      if (meta.ref) {
+        // 引用占位节点：内容复用自 ref 指向的节点（文件 id 或 文件id#章节id），
+        // 未显式给出的字段（title/level/requires）在 resolveRefs 时继承目标节点
+        nodes.push({
+          id,
+          kind: "file",
+          refTo: String(meta.ref),
+          title: meta.title ?? null,
+          level: meta.level ?? null,
+          order: meta.order ?? 0,
+          requires: meta.requires ?? null,
+          dir: relDir,
+          content: "",
+          children: [],
+        });
+        continue;
+      }
       const node = {
-        id: entry.name.replace(/\.md$/, ""),
+        id,
+        kind: "file",
         title: meta.title ?? entry.name,
         level: meta.level ?? 1,
         order: meta.order ?? 0,
@@ -106,25 +129,57 @@ function buildChildren(absDir, relDir) {
   return nodes;
 }
 
+/** 解析项目内的 ref 引用节点：内容始终取自目标节点，元信息未指定时继承。 */
+function resolveRefs(root) {
+  const map = new Map();
+  (function walk(n) {
+    map.set(n.id, n);
+    n.children.forEach(walk);
+  })(root);
+
+  for (const n of map.values()) {
+    if (!n.refTo) continue;
+    const target = map.get(n.refTo);
+    if (!target || target.refTo) {
+      console.warn(
+        `[build-content] 警告: 节点 ${n.id} 引用的 "${n.refTo}" 不存在或本身也是引用，已跳过`,
+      );
+      n.title ??= n.id;
+      n.level ??= 1;
+      n.requires ??= [];
+      n.content = `> 引用的节点 \`${n.refTo}\` 未找到。`;
+      continue;
+    }
+    n.title ??= target.title;
+    n.level ??= target.level;
+    n.requires ??= target.requires;
+    n.content = target.content;
+    n.dir = target.dir; // 图片相对路径按目标节点所在目录解析
+  }
+}
+
 function buildProject(projectId) {
   const projectDir = path.join(CONTENT_DIR, projectId);
   const projectFile = path.join(projectDir, "project.md");
   if (!fs.existsSync(projectFile)) return null;
   const { meta, body } = parseMd(projectFile);
+  const tree = {
+    id: projectId,
+    kind: "project",
+    title: meta.name ?? projectId,
+    level: 0,
+    order: 0,
+    requires: [],
+    dir: projectId,
+    content: body,
+    children: buildChildren(projectDir, projectId),
+  };
+  resolveRefs(tree);
   return {
     id: projectId,
     name: meta.name ?? projectId,
     description: meta.description ?? "",
-    tree: {
-      id: projectId,
-      title: meta.name ?? projectId,
-      level: 0,
-      order: 0,
-      requires: [],
-      dir: projectId,
-      content: body,
-      children: buildChildren(projectDir, projectId),
-    },
+    tree,
   };
 }
 

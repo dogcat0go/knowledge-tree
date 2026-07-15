@@ -3,8 +3,8 @@ import { computed, onMounted, onUnmounted } from "vue";
 import { renderMarkdown } from "../markdown";
 import type { TreeNode } from "../types";
 
-const props = defineProps<{ node: TreeNode | null }>();
-const emit = defineEmits<{ close: [] }>();
+const props = defineProps<{ node: TreeNode | null; admin?: boolean }>();
+const emit = defineEmits<{ close: []; delete: [] }>();
 
 const html = computed(() =>
   props.node
@@ -28,8 +28,18 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
             {{ node.level === 0 ? "项目" : `${node.level} 阶` }}
           </span>
           <h1>{{ node.title }}</h1>
+          <button
+            v-if="admin && (node.kind === 'file' || node.kind === 'section')"
+            class="drawer-delete"
+            @click="emit('delete')"
+          >
+            删除节点
+          </button>
           <button class="drawer-close" @click="emit('close')">✕</button>
         </header>
+        <p v-if="node.refTo" class="ref-hint">
+          本节点内容复用自 <code>{{ node.refTo }}</code>，修改请到原知识点进行。
+        </p>
         <article class="md-body" v-html="html" />
       </section>
     </div>
