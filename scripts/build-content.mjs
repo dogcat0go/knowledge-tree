@@ -14,6 +14,50 @@ function parseMd(file) {
 }
 
 /**
+ * 把一个文件节点的正文按二级标题（## ）拆成章节子节点。
+ * 仅当 frontmatter 里声明 sections: true 时启用。
+ *
+ * 标题行尾可以用 {…} 指定章节属性，空格分隔：
+ *   ## 静摩擦力 {#static level=2 requires=friction#sliding}
+ * 其中 #xxx 是章节 id（缺省用序号），最终节点 id 为 <文件id>#<章节id>。
+ */
+function splitSections(node) {
+  const parts = node.content.split(/^(?=## )/m);
+  if (parts.length <= 1) return;
+  node.content = parts[0].trim();
+  node.children = parts.slice(1).map((chunk, i) => {
+    const nl = chunk.indexOf("\n");
+    let heading = (nl === -1 ? chunk : chunk.slice(0, nl))
+      .replace(/^##\s+/, "")
+      .trim();
+    const body = nl === -1 ? "" : chunk.slice(nl + 1).trim();
+
+    const attrs = {};
+    const m = heading.match(/\{(.+)\}\s*$/);
+    if (m) {
+      heading = heading.slice(0, m.index).trim();
+      for (const kv of m[1].trim().split(/\s+/)) {
+        if (kv.startsWith("#")) attrs.id = kv.slice(1);
+        else {
+          const [k, v] = kv.split("=");
+          attrs[k] = v;
+        }
+      }
+    }
+    return {
+      id: `${node.id}#${attrs.id ?? i + 1}`,
+      title: heading,
+      level: attrs.level ? Number(attrs.level) : node.level,
+      order: i + 1,
+      requires: attrs.requires ? attrs.requires.split(",") : [],
+      dir: node.dir,
+      content: body,
+      children: [],
+    };
+  });
+}
+
+/**
  * 递归构建某个目录下的子节点列表。
  * 目录 = 分支节点（元信息取自 _index.md），普通 .md 文件 = 叶子节点。
  */
@@ -44,7 +88,7 @@ function buildChildren(absDir, relDir) {
       entry.name !== "project.md"
     ) {
       const { meta, body } = parseMd(path.join(absDir, entry.name));
-      nodes.push({
+      const node = {
         id: entry.name.replace(/\.md$/, ""),
         title: meta.title ?? entry.name,
         level: meta.level ?? 1,
@@ -53,7 +97,9 @@ function buildChildren(absDir, relDir) {
         dir: relDir,
         content: body,
         children: [],
-      });
+      };
+      if (meta.sections === true) splitSections(node);
+      nodes.push(node);
     }
   }
   nodes.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));

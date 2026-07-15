@@ -39,10 +39,31 @@ npm run build      # 构建内容 + 打包前端（纯静态，可部署到任�
 | `order` | 同级排序 |
 | `requires` | 前置知识点 id 列表（文件名去掉 `.md`），在树上画依赖连线 |
 
+### 章节级知识点（sections）
+
+知识点不一定是整个文件——frontmatter 声明 `sections: true` 后，正文中的每个二级标题（`## `）章节会被拆成该文件节点的**子节点**。标题行尾可用 `{…}` 指定章节属性（空格分隔）：
+
+```markdown
+---
+title: 摩擦力
+sections: true
+---
+
+## 滑动摩擦力 {#sliding}
+## 静摩擦力 {#static}
+## 斜面临界角 {#critical-angle level=3 requires=friction#sliding}
+```
+
+- `#xxx`：章节 id，缺省用序号；最终节点 id 为 `<文件id>#<章节id>`（如 `friction#sliding`）
+- `level=N`：阶数，缺省继承所在文件的 level
+- `requires=a,b`：前置依赖，逗号分隔，引用其他文件用文件 id，引用章节用完整 id
+
 正文为标准 Markdown，另外支持：
 
 - **公式**：行内 `$F = ma$`，块级 `$$...$$`（KaTeX 渲染）
 - **图片**：相对路径引用同级 `assets/` 下的图，SVG 优先，可编辑源文件（`.excalidraw` 等）与导出图一并提交
 - **交互演示插槽**：`::: demo <组件名>` 容器，对应前端演示组件实现后自动挂载，未实现时显示容器内的静态降级内容
 
-新增知识点 = 新增一个 `.md` 文件并提交 PR，CI/本地运行 `npm run build:content` 后即可在树上看到。
+新增知识点 = 新增一个 `.md` 文件（或在现有文件里加一个 `## ` 章节）并提交 PR。
+
+**内容自编译**：`npm run dev` 启动后，`content/` 目录的任何改动都会自动重新编译并刷新浏览器，无需手动执行 `build:content`（由 `apps/web/vite.config.ts` 中的 content-watcher 插件实现）。
