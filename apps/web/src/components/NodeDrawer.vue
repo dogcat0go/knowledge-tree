@@ -29,11 +29,11 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
           </span>
           <h1>{{ node.title }}</h1>
           <button
-            v-if="admin && (node.kind === 'file' || node.kind === 'section')"
+            v-if="admin && node.kind !== 'project'"
             class="drawer-delete"
             @click="emit('delete')"
           >
-            删除节点
+            从树中移除
           </button>
           <button class="drawer-close" @click="emit('close')">✕</button>
         </header>

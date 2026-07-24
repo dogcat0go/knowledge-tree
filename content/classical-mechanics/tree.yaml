@@ -1,0 +1,15 @@
+- id: kinematics
+  children:
+    - displacement-velocity
+    - uniform-acceleration
+    - projectile-motion
+- id: dynamics
+  children:
+    - id: friction
+      children:
+        - friction#sliding
+        - friction#critical-angle
+    - id: projectile-motion
+      title: 应用：抛体运动
+    - friction#static
+    - newton-laws

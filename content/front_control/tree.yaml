@@ -1,0 +1,53 @@
+- id: foundations
+  title: 基础约定
+  children:
+    - slope_estimation_theory#notation
+    - slope_estimation_theory#imu
+    - slope_estimation_theory#acc-attitude
+- id: dynamics
+  title: 沿坡动力学
+  children:
+    - slope_estimation_theory#dynamics
+- id: estimation
+  title: 斜坡角估计
+  children:
+    - slope_kf_simple#prep
+    - slope_estimation_theory#observability
+    - id: kin-channel
+      title: 运动学通道
+      children:
+        - slope_estimation_theory#kinematic
+        - slope_kf_simple#kin
+    - id: dyn-channel
+      title: 动力学观测
+      children:
+        - slope_estimation_theory#dynamic-obs
+        - slope_kf_simple#dyn
+    - slope_estimation_theory#kf
+    - slope_kf_simple#kf
+    - slope_estimation_theory#budget
+- id: control
+  title: 前馈与 LQR
+  children:
+    - lqr_slope_feedforward#not-state
+    - lqr_slope_feedforward#block-diagram
+    - lqr_slope_feedforward#feedforward
+    - lqr_slope_feedforward#equilibrium
+    - lqr_slope_feedforward#stability
+    - lqr_slope_feedforward#code
+    - lqr_slope_feedforward#engineering
+    - id: alpha_lpf_deadband
+      children:
+        - alpha_lpf_deadband#where
+        - alpha_lpf_deadband#deadband
+        - alpha_lpf_deadband#continuous
+        - alpha_lpf_deadband#discrete
+        - alpha_lpf_deadband#settling
+        - alpha_lpf_deadband#vs-ramp
+        - alpha_lpf_deadband#template
+- id: verification
+  title: 验收与落地
+  children:
+    - slope_kf_simple#check
+    - lqr_slope_feedforward#verify
+    - lqr_slope_feedforward#checklist

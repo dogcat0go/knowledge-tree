@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>沿坡动力学的物理基础：从牛顿定律到 m̃v̇ = τ/r − Mg·sinα − cv</title>
+<style>
+  :root{
+    --paper:#F4F6F7; --panel:#FFFFFF; --ink:#1C2B36; --ink-soft:#4A5B68;
+    --line:#DCE3E8; --alpha:#C96A10; --theta:#2B6E8F; --odom:#3D7A4A;
+    --warn-bg:#FBF3E8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--paper);color:var(--ink);
+    font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",-apple-system,sans-serif;
+    font-size:16px;line-height:1.85}
+  .wrap{max-width:860px;margin:0 auto;padding:0 24px 96px}
+  header.hero{padding:56px 0 32px;border-bottom:1px solid var(--line)}
+  .kicker{font-family:ui-monospace,Consolas,monospace;font-size:13px;letter-spacing:.12em;
+    color:var(--ink-soft);text-transform:uppercase;margin-bottom:14px}
+  h1{font-family:"Noto Serif SC","Songti SC",serif;font-size:clamp(25px,4vw,34px);
+    font-weight:700;line-height:1.4;margin-bottom:16px}
+  .hero p.lede{font-size:16.5px;color:var(--ink-soft);max-width:62ch}
+  .c-alpha{color:var(--alpha);font-weight:600}
+  nav.toc{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:20px 24px;margin:32px 0}
+  nav.toc h2{font-size:14px;font-family:ui-monospace,monospace;letter-spacing:.1em;
+    color:var(--ink-soft);margin-bottom:8px}
+  nav.toc ol{list-style:none;counter-reset:toc}
+  nav.toc li{counter-increment:toc;padding:2px 0}
+  nav.toc li::before{content:counter(toc,decimal-leading-zero);
+    font-family:ui-monospace,monospace;font-size:12.5px;color:var(--alpha);margin-right:12px}
+  nav.toc a{color:var(--ink);text-decoration:none;border-bottom:1px dotted var(--line)}
+  section{margin-top:56px}
+  h2.sec{font-family:"Noto Serif SC","Songti SC",serif;font-size:24px;font-weight:700;
+    padding-bottom:10px;border-bottom:2px solid var(--ink);margin-bottom:22px}
+  h2.sec .no{font-family:ui-monospace,monospace;font-size:14px;font-weight:400;
+    color:var(--alpha);vertical-align:middle;margin-right:12px}
+  h3{font-size:18px;font-weight:700;margin:28px 0 12px}
+  p{margin:12px 0}
+  ul.plain,ol.plain{margin:12px 0 12px 1.4em}
+  ul.plain li,ol.plain li{margin:6px 0}
+  .eq{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--theta);
+    border-radius:8px;padding:14px 20px;margin:16px 0;text-align:center;
+    font-family:Georgia,"Times New Roman",serif;font-size:17px;overflow-x:auto;line-height:2.0}
+  .eq.key{border-left-color:var(--alpha);background:#FDFAF5}
+  .eq i{font-style:italic}
+  .im{font-family:Georgia,serif;white-space:nowrap}
+  .im i{font-style:italic}
+  .fr{display:inline-flex;flex-direction:column;vertical-align:-0.65em;text-align:center;
+    margin:0 3px;line-height:1.3;font-size:.94em}
+  .fr>span:first-child{padding:0 5px;border-bottom:1.4px solid currentColor;display:block}
+  .fr>span:last-child{padding:0 5px;display:block}
+  sub,sup{font-size:.72em}
+  sup{margin-left:.13em}
+  .thm{border:1.5px solid var(--ink);border-radius:8px;padding:14px 20px;
+    margin:20px 0;background:var(--panel)}
+  .thm .tag{display:inline-block;background:var(--ink);color:#fff;font-size:12.5px;
+    font-family:ui-monospace,monospace;border-radius:4px;padding:2px 10px;
+    margin-bottom:8px;letter-spacing:.08em}
+  .thm.res{border-color:var(--alpha)}
+  .thm.res .tag{background:var(--alpha)}
+  .callout{background:var(--warn-bg);border:1px solid #EAD9C0;border-radius:8px;
+    padding:14px 18px;margin:18px 0;font-size:15px}
+  .callout b:first-child{color:var(--alpha)}
+  .note{background:#EDF3F6;border:1px solid #D3E1E9;border-radius:8px;
+    padding:14px 18px;margin:18px 0;font-size:15px}
+  code.inline{background:#E6ECF0;border-radius:4px;padding:1px 6px;
+    font-family:ui-monospace,monospace;font-size:13.5px}
+  table{width:100%;border-collapse:collapse;margin:16px 0;font-size:14.5px;background:var(--panel)}
+  th,td{border:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}
+  th{background:#EBF0F3;font-weight:600}
+  .figure{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:22px;margin:24px 0}
+  .figure figcaption{font-size:13.5px;color:var(--ink-soft);margin-top:10px;text-align:center}
+  footer{margin-top:72px;padding-top:18px;border-top:1px solid var(--line);
+    font-size:13.5px;color:var(--ink-soft)}
+  @media (max-width:640px){.wrap{padding:0 16px 64px}.eq{font-size:15px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="kicker">TWIP 平衡车 · 物理基础卷 · 沿坡纵向动力学</div>
+  <h1>沿坡动力学的物理基础<br><span style="font-size:.62em;color:var(--ink-soft)">从牛顿定律到 m̃v̇ = τ/r − Mg·sin α − cv 的每一项</span></h1>
+  <p class="lede">
+    动力学观测 z<sub>dyn</sub> 的全部可信度都建立在一条方程上。本卷把这条方程拆成五个物理问题逐一回答：
+    重力为什么恰好贡献 sin α？力矩怎么变成推力？轮子的转动惯量为什么化身为"额外质量"？
+    摩擦项 cv 是什么的近似？被丢掉的摆动耦合项到底多大？
+    每一节都配上你这台车（M = 0.756 kg，r = 0.0325 m）的具体数字。
+  </p>
+</header>
+
+<nav class="toc">
+  <h2>CONTENTS</h2>
+  <ol>
+    <li><a href="#s1">重力分量 Mg·sin α：一个直角三角形</a></li>
+    <li><a href="#s2">力矩如何变成推力：τ/r 与纯滚动约束</a></li>
+    <li><a href="#s3">轮的转动惯量为什么是"额外质量" I<sub>w</sub>/r²</a></li>
+    <li><a href="#s4">组装整条方程：牛顿–欧拉消去内力</a></li>
+    <li><a href="#s5">摩擦项 cv：它是三种耗散的粗略打包</a></li>
+    <li><a href="#s6">被简化掉的摆动耦合项：来历与量级</a></li>
+    <li><a href="#s7">能量视角：功率账本</a></li>
+    <li><a href="#s8">静摩擦极限：能爬多陡的坡</a></li>
+    <li><a href="#s9">假设清单与失效模式</a></li>
+  </ol>
+</nav>
+
+<!-- ============ 1 ============ -->
+<section id="s1">
+  <h2 class="sec"><span class="no">01</span>重力分量 Mg·sin α：一个直角三角形</h2>
+
+  <h3>1.1 分解</h3>
+  <p>重力 <span class="im"><i>M</i><b>g</b></span> 竖直向下。车被约束在坡面上，能影响沿坡运动的只有重力在<b>坡面方向</b>的投影。把重力向量分解到"平行坡面 / 垂直坡面"两个正交方向：</p>
+  <div class="eq key">
+    沿坡分量（向下拖车）= <i>M g</i> sin <i>α</i>
+    &nbsp;&nbsp;;&nbsp;&nbsp;
+    垂直坡面分量（压向坡面）= <i>M g</i> cos <i>α</i>
+  </div>
+  <p>垂直分量被地面支撑力 N 完全抵消，不产生运动，但它决定了最大静摩擦（§8 会用到）；沿坡分量就是斜坡"吃力"的全部——<span class="c-alpha">α 进入动力学的唯一入口</span>。</p>
+
+  <h3>1.2 为什么恰好是 sin α——角相等的几何论证</h3>
+  <p>很多人背下了 sin α 却说不清那个角为什么等于坡角。论证只需一句话：<b>重力方向 ⊥ 水平面，坡面法线 ⊥ 坡面，两组垂直关系之间的夹角相等</b>——重力向量与坡面法线的夹角 = 水平面与坡面的夹角 = α（"两边对应垂直的两个角相等"）。于是重力沿法线的投影带 cos α、沿坡面的投影带 sin α。</p>
+
+  <figure class="figure">
+    <svg viewBox="0 0 700 260" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto">
+      <path d="M120,220 L620,80 L620,220 Z" fill="#E8EDF0" stroke="#1C2B36" stroke-width="2"/>
+      <line x1="60" y1="220" x2="120" y2="220" stroke="#1C2B36" stroke-width="2"/>
+      <path d="M 205,220 A 90,90 0 0 0 199,196" fill="none" stroke="#C96A10" stroke-width="2.2"/>
+      <line x1="120" y1="220" x2="260" y2="220" stroke="#C96A10" stroke-width="1.4" stroke-dasharray="5,4"/>
+      <text x="222" y="212" fill="#C96A10" font-size="18" font-style="italic" font-weight="600">α</text>
+      <!-- 质点与重力 -->
+      <circle cx="400" cy="142" r="9" fill="#1C2B36"/>
+      <line x1="400" y1="142" x2="400" y2="238" stroke="#4A5B68" stroke-width="2.5" marker-end="url(#a1)"/>
+      <text x="408" y="236" fill="#4A5B68" font-size="15" font-style="italic">Mg</text>
+      <!-- 沿坡分量 -->
+      <line x1="400" y1="142" x2="330" y2="163" stroke="#C96A10" stroke-width="2.5" marker-end="url(#a2)"/>
+      <text x="288" y="152" fill="#C96A10" font-size="14.5" font-style="italic">Mg sinα</text>
+      <!-- 法向分量 -->
+      <line x1="400" y1="142" x2="426" y2="232" stroke="#2B6E8F" stroke-width="2.5" marker-end="url(#a3)"/>
+      <text x="436" y="216" fill="#2B6E8F" font-size="14.5" font-style="italic">Mg cosα</text>
+      <!-- 虚线补全矩形 -->
+      <line x1="330" y1="163" x2="356" y2="253" stroke="#B8C4CC" stroke-width="1.2" stroke-dasharray="4,4"/>
+      <line x1="426" y1="232" x2="356" y2="253" stroke="#B8C4CC" stroke-width="1.2" stroke-dasharray="4,4"/>
+      <defs>
+        <marker id="a1" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#4A5B68"/></marker>
+        <marker id="a2" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#C96A10"/></marker>
+        <marker id="a3" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#2B6E8F"/></marker>
+      </defs>
+    </svg>
+    <figcaption>重力分解：沿坡分量 Mg·sinα（估计器要"查"的量）与法向分量 Mg·cosα（决定摩擦上限）</figcaption>
+  </figure>
+
+  <h3>1.3 你的车的数字</h3>
+  <p>M = 0.756 kg，g = 9.8：10° 坡的沿坡拖力 = 0.756 × 9.8 × 0.1736 ≈ <b>1.29 N</b>；换算成轮轴力矩需求 = 1.29 × 0.0325 ≈ <b>0.0418 N·m</b>——正是之前算过的坡上悬停力矩。20° 坡翻倍到 2.53 N；注意 sin α 在小角度近似线性（每度约 0.126 N），所以估计误差 1° 大致对应前馈欠/过补 0.13 N 的量级。</p>
+</section>
+
+<!-- ============ 2 ============ -->
+<section id="s2">
+  <h2 class="sec"><span class="no">02</span>力矩如何变成推力：τ/r 与纯滚动约束</h2>
+
+  <h3>2.1 推车的其实是地面</h3>
+  <p>电机力矩 τ 作用在轮上，轮并不能直接"推"车——它做的事是试图让轮胎表面相对地面向后蹭。地面以<b>静摩擦力 F</b>（方向沿坡向前）回应，这个来自地面的反作用力才是推动整车的外力。对轮子单独写转动方程（绕轮轴）：</p>
+  <div class="eq">
+    <i>I<sub>w</sub></i> <i>ω̇</i> = <i>τ</i> − <i>F</i>·<i>r</i>
+    &nbsp;&nbsp;⟹&nbsp;&nbsp;
+    <i>F</i> = <span class="fr"><span><i>τ</i> − <i>I<sub>w</sub></i> <i>ω̇</i></span><span><i>r</i></span></span>
+  </div>
+  <p>轮子很轻（<span class="im"><i>I<sub>w</sub></i> <i>ω̇</i></span> 小）时 F ≈ τ/r——这就是"力矩除以半径得推力"的杠杆直觉，而它的修正项正是 §3 的主角。</p>
+
+  <h3>2.2 纯滚动约束：一条方程消掉一个自由度</h3>
+  <p>不打滑意味着轮胎接触点相对地面瞬时速度为零，轮的转动与整车平移被刚性锁定：</p>
+  <div class="eq">
+    <i>v</i> = <i>r ω</i>, &nbsp;&nbsp; <i>v̇</i> = <i>r ω̇</i>
+  </div>
+  <p>这条约束是整个建模的支柱：它让"轮转角"不再是独立自由度（里程计 v = r(ω<sub>L</sub>+ω<sub>R</sub>)/2 依赖它），也让 §3 的等效质量化简成为可能。它失效（打滑）时，动力学观测与里程计<b>同时</b>失真——理论卷把打滑列为需要检测冻结的失效模式，根源在此。</p>
+
+  <div class="note">
+    <b>一个常被问到的细节：静摩擦力不做功。</b>纯滚动时接触点瞬时速度为零，F 作用在一个"不动的点"上，做功为零。
+    推动车前进的能量全部来自电机（τω 的功率），静摩擦只负责"改道"——把转动趋势转化为平移。
+    这保证了 §7 的能量账本里不会出现摩擦力 F 的项，账才能算平。
+  </div>
+</section>
+
+<!-- ============ 3 ============ -->
+<section id="s3">
+  <h2 class="sec"><span class="no">03</span>轮的转动惯量为什么是"额外质量" I<sub>w</sub>/r²</h2>
+  <p>加速整车时，能量要花在两处：让所有质量平移，<b>还要让轮子转得更快</b>。第二部分开销在纯滚动约束下可以完全折算成"平移的样子"。能量视角一步看穿：</p>
+  <div class="eq key">
+    <i>T</i><sub>轮</sub> = ½(2<i>m<sub>w</sub></i>)<i>v</i><sup>2</sup> + ½<i>I<sub>w</sub></i><i>ω</i><sup>2</sup>
+    = ½(2<i>m<sub>w</sub></i>)<i>v</i><sup>2</sup> + ½<i>I<sub>w</sub></i>(<i>v</i>/<i>r</i>)<sup>2</sup>
+    = ½(2<i>m<sub>w</sub></i> + <i>I<sub>w</sub></i>/<i>r</i><sup>2</sup>)<i>v</i><sup>2</sup>
+  </div>
+  <p>转动动能被约束 ω = v/r 改写后，与平动动能长得一模一样——系数里多出来的 <span class="im"><i>I<sub>w</sub></i>/<i>r</i><sup>2</sup></span> 就像一块"隐形配重"。定义等效质量：</p>
+  <div class="eq key">
+    <i>m̃</i> = <i>M</i> + <span class="fr"><span><i>I<sub>w</sub></i></span><span><i>r</i><sup>2</sup></span></span>
+  </div>
+  <p>你的车：I<sub>w</sub> ≈ 2×10⁻⁵ kg·m²，r² = 1.056×10⁻³ m² → I<sub>w</sub>/r² ≈ <b>0.019 kg</b>，约为总质量的 2.5%。不大，但它是<b>系统性</b>的：漏掉它，z_dyn 在每次加减速时都会产生同号偏差（把加速的力矩开销误记到"坡"头上）。小轮车尤其要留意——r 平方在分母上，轮子越小这块隐形配重越重。</p>
+  <div class="callout">
+    <b>直觉校准：</b>为什么除以 r² 而不是 r？一次 r 来自"同样的 v 下小轮转得更快"（ω = v/r），
+    另一次来自"转动动能里 ω 要平方"。两条各贡献一个 1/r。
+  </div>
+</section>
+<!-- ============ 4 ============ -->
+<section id="s4">
+  <h2 class="sec"><span class="no">04</span>组装整条方程：牛顿–欧拉消去内力</h2>
+  <p>现在把 §1–3 的零件装配起来。方法：对"轮"和"车体"分别写方程，然后让轮轴处的内力（作用力与反作用力）相消。为聚焦纵向，本节暂把车体俯仰"冻结"（θ 不变），被冻结掉的部分在 §6 找回。</p>
+
+  <h3>4.1 三条分体方程</h3>
+  <p>设轮轴处车体与轮之间的沿坡内力为 H（车体推轮为正）：</p>
+  <div class="eq">
+    轮·转动：&nbsp; <i>I<sub>w</sub></i> <i>ω̇</i> = <i>τ</i> − <i>F r</i><br>
+    轮·平动：&nbsp; 2<i>m<sub>w</sub></i> <i>v̇</i> = <i>F</i> − 2<i>m<sub>w</sub></i> <i>g</i> sin <i>α</i> + <i>H</i><br>
+    体·平动：&nbsp; <i>m<sub>b</sub></i> <i>v̇</i> = −<i>H</i> − <i>m<sub>b</sub></i> <i>g</i> sin <i>α</i>
+  </div>
+  <p>（F 是地面静摩擦；每个质量都分摊自己的 g·sinα；H 在两条平动方程中等大反号——牛顿第三定律。）</p>
+
+  <h3>4.2 消元</h3>
+  <p>两条平动方程相加，内力 H <b>精确相消</b>（这就是为什么整车方程里永远看不到轮轴受力）：</p>
+  <div class="eq">
+    <i>M</i> <i>v̇</i> = <i>F</i> − <i>M g</i> sin <i>α</i>
+  </div>
+  <p>再用转动方程与约束 <span class="im"><i>ω̇</i> = <i>v̇</i>/<i>r</i></span> 替换 F = τ/r − (I<sub>w</sub>/r²)v̇，把转动项移到左边，补上 §5 的耗散项：</p>
+  <div class="eq key">
+    <span style="float:right;color:var(--ink-soft);font-size:13.5px;font-family:ui-monospace,monospace">(★)</span>
+    <i>m̃</i> <i>v̇</i> = <span class="fr"><span><i>τ</i></span><span><i>r</i></span></span> − <i>M g</i> sin <i>α</i> − <i>c v</i>
+  </div>
+  <p>逐项的物理身份现在完全清楚：</p>
+  <table>
+    <tr><th>项</th><th>物理身份</th><th>来自</th></tr>
+    <tr><td><i>m̃v̇</i></td><td>平移惯性 + 轮的折算转动惯性</td><td>§3</td></tr>
+    <tr><td><i>τ/r</i></td><td>地面静摩擦推力（力矩经杠杆转化）</td><td>§2</td></tr>
+    <tr><td><i>Mg</i> sin <i>α</i></td><td>重力沿坡分量——<span class="c-alpha">坡的指纹</span></td><td>§1</td></tr>
+    <tr><td><i>cv</i></td><td>耗散的线性打包</td><td>§5</td></tr>
+  </table>
+  <p>动力学观测就是把 (★) 对 sin α 求解——"查账"的合法性来自这条方程是牛顿定律的直接推论,对任意瞬间都成立,不限于稳态。</p>
+</section>
+
+<!-- ============ 5 ============ -->
+<section id="s5">
+  <h2 class="sec"><span class="no">05</span>摩擦项 cv：它是三种耗散的粗略打包</h2>
+  <p>cv 不是某一个物理机制，而是把三种性质不同的耗散塞进了一个线性项：</p>
+  <table>
+    <tr><th>机制</th><th>真实形式</th><th>特征</th></tr>
+    <tr><td>电机反电动势 + 轴承粘性</td><td>∝ v（真·线性）</td><td>cv 对它是精确的；电机减速比越大此项越显著</td></tr>
+    <tr><td>滚动阻力（轮胎形变迟滞）</td><td>≈ 常数 C<sub>r</sub>·Mg cosα·sign(v)</td><td>与速度无关、与正压力成正比；低速时相对占比最大</td></tr>
+    <tr><td>库仑干摩擦</td><td>≈ 常数·sign(v)</td><td>过零点跳变，v = 0 附近最难建模（静摩擦死区）</td></tr>
+  </table>
+  <p>三者用一个 cv 概括，意味着 c 只是某个工作速度范围内的<b>拟合斜率</b>。两个实用推论：</p>
+  <ul class="plain">
+    <li><b>辨识要在目标速度附近做。</b>平地匀速实验 <span class="im"><i>c</i> = <i>τ</i>/(<i>r v</i>)</span> 得到的 c 含常数项的摊派（τ/rv = c_真 + 常数项/v），所以在 0.2 m/s 辨识的 c 拿到 0.5 m/s 去用会偏大。更好的做法：取 2~3 个速度点，对 (v, τ/r) 做直线拟合——斜率是真 c，<b>截距是常数阻力</b>，顺手把两个都辨识出来。</li>
+    <li><b>v ≈ 0 时干脆把 cv 置零。</b>坡上悬停时死区行为主导、cv 模型最不可信,而此时 v = 0 使该项自然消失——动力学观测在悬停时反而最干净,这是个幸运的巧合。</li>
+  </ul>
+</section>
+
+<!-- ============ 6 ============ -->
+<section id="s6">
+  <h2 class="sec"><span class="no">06</span>被简化掉的摆动耦合项：来历与量级</h2>
+  <p>§4 把俯仰冻结了。解冻后（理论卷 §5 的完整拉格朗日结果），(★) 左边多出一项：</p>
+  <div class="eq">
+    <i>m̃</i> <i>v̇</i> + <i>m<sub>b</sub>L</i> [<i>θ̈</i> cos(<i>θ</i>+<i>α</i>) − <i>θ̇</i><sup>2</sup> sin(<i>θ</i>+<i>α</i>)] = <span class="fr"><span><i>τ</i></span><span><i>r</i></span></span> − <i>M g</i> sin <i>α</i> − <i>c v</i>
+  </div>
+  <p><b>物理来历：</b>车体质心不在轮轴上，而在其上方 L 处。车体一摆（θ̈ ≠ 0），质心相对轮轴就有水平加速度——摆动在"借用/归还"沿坡方向的动量。加速的公交车上乘客集体后仰会让车微微一挫，同一个效应。cos 项是摆动的切向贡献，sin·θ̇² 是向心贡献——结构上与 IMU 杆臂项完全同源（都是"固定在摆杆上的东西"的运动学）。</p>
+  <p><b>量级估算（你的车）：</b>m<sub>b</sub>L ≲ 0.756 × 0.0345 ≈ 0.026 kg·m。平衡良好时 θ̈ 在 1 rad/s² 量级 → 耦合力约 0.026 N，是 10° 坡重力分量 1.29 N 的 <b>2%</b>；过坡脚瞬间 θ̈ 可达 5~10 rad/s² → 升到 10~20%。结论与理论卷一致：<b>稳态丢弃无害，瞬态毛刺主要就是它</b>。KF 框架下这笔账记在 R_dyn 里（瞬态时 z_dyn 的"噪声"变大），更讲究的做法是用陀螺实时算出该项补回去——简化卷的完整版代码里保留了这个选项。</p>
+</section>
+
+<!-- ============ 7 ============ -->
+<section id="s7">
+  <h2 class="sec"><span class="no">07</span>能量视角：功率账本</h2>
+  <p>把 (★) 两边同乘 v，每一项变成功率，牛顿方程变成能量守恒的瞬时形式：</p>
+  <div class="eq key">
+    <span style="text-decoration:underline"><i>τ ω</i></span> =
+    <span class="fr"><span>d</span><span>d<i>t</i></span></span>(½<i>m̃</i><i>v</i><sup>2</sup>)
+    + <i>M g v</i> sin <i>α</i>
+    + <i>c v</i><sup>2</sup>
+  </div>
+  <p>读法：电机输出功率（τω = τv/r）= 动能变化率 + <b>势能增长率</b> + 耗散率。中间那项正是重力项的能量身份：v·sinα 是竖直爬升速率，乘 Mg 就是每秒抬升的势能——<b>爬坡的本质是电机在给重力势能罐充能</b>。</p>
+  <p>这个视角把两条估计通道统一了：z_dyn 查的是这本账的"力形式"，z_kin 用到的竖直速度 v·sinα 正是账本里势能项的核心因子。同一个 sin α，一次以力的身份出现，一次以几何的身份出现——这就是两条观测独立却必然指向同一个值的深层原因。数字：0.3 m/s 爬 10° 坡，势能功率 = 0.756 × 9.8 × 0.3 × 0.1736 ≈ <b>0.39 W</b>；悬停时 v = 0，三项全零、账面平衡，但电机仍在出力矩——<b>出力矩不等于做功</b>，静态保持理论上零功耗（实际电机绕组仍耗电发热，那是电学账本的事）。</p>
+</section>
+
+<!-- ============ 8 ============ -->
+<section id="s8">
+  <h2 class="sec"><span class="no">08</span>静摩擦极限：能爬多陡的坡</h2>
+  <p>§2 说推力来自静摩擦，而静摩擦有上限：F ≤ μN = μMg cos α。悬停所需推力为 Mg sin α，代入立刻得到<b>牵引极限</b>：</p>
+  <div class="eq key">
+    <i>M g</i> sin <i>α</i> ≤ <i>μ M g</i> cos <i>α</i>
+    &nbsp;&nbsp;⟺&nbsp;&nbsp;
+    tan <i>α</i> ≤ <i>μ</i>
+  </div>
+  <p>质量约掉了——能不能爬上去与车重无关，只与摩擦系数有关。你在仿真里配的 μ = 1.2 对应极限坡角 atan(1.2) ≈ <b>50°</b>，10° 的测试坡余量充足。但真实极限往往由另外两个更早触发的约束决定：<b>电机力矩饱和</b>（τ_max/r 是否 ≥ Mg sinα + 加速余量）与<b>平衡极限</b>——理论卷式 (8) 给出坡上平衡俯仰 sin θ_eq = (Mr/m_bL)·sin α，你的车 Mr/m_bL ≈ 1，坡角多陡车体就得前倾多陡，先于打滑逼近姿态可行域边界。三条上限取最小者才是真实爬坡能力。</p>
+  <p>对估计器的意义：接近牵引极限时轮胎进入"微滑"区，纯滚动约束软化，v = rω 开始高估真实车速——z_dyn 与里程计一起缓慢失真。这就是打滑检测的物理依据：|v̇| 超出 τ_max/(m̃r) 的物理能力、或左右轮速无故劈叉时，两条通道都该冻结。</p>
+</section>
+
+<!-- ============ 9 ============ -->
+<section id="s9">
+  <h2 class="sec"><span class="no">09</span>假设清单与失效模式</h2>
+  <table>
+    <tr><th>假设</th><th>用在哪</th><th>失效时的症状</th></tr>
+    <tr><td>纯滚动（不打滑）</td><td>§2 约束、里程计、F = τ/r 链条</td><td>z_dyn 与 v 同时失真；左右轮速劈叉</td></tr>
+    <tr><td>刚性轮、点接触</td><td>杠杆臂恰为 r</td><td>软胎形变使有效半径 &lt; r，等效于 r 参数偏差（理论卷式 14：1% → 1%）</td></tr>
+    <tr><td>二维纵向平面运动</td><td>全部方程</td><td>斜着上坡时"感受到的坡度"是 α·cos(航向偏角)，估计值介于 0 与 α 之间——不是 bug，是几何事实</td></tr>
+    <tr><td>α 分段常数</td><td>KF 过程模型（随机游走 q）</td><td>连续起伏地形上 α̂ 滞后约一个滤波时间常数</td></tr>
+    <tr><td>τ 指令 = 实际输出</td><td>z_dyn 的输入</td><td>电机死区/饱和/延迟直接进入查账误差；有电流反馈时改用电流×力矩常数更诚实</td></tr>
+    <tr><td>耗散 ≈ cv</td><td>§5</td><td>匀速时残余假坡度，随速度变化——辨识实验可见</td></tr>
+  </table>
+  <div class="note">
+    <b>与其他各卷的接口：</b>本卷的 (★) 就是理论卷式 (7a) 冻结俯仰后的形式、简化卷 z_dyn 公式的分子来源；
+    §1 的 Mg·sinα·r 即前馈 τ<sub>ff</sub>；§6 的耦合项即理论卷式 (13) 中括号项；
+    §8 的 μ 对应 Gazebo 世界 SDF 里的 <code class="inline">&lt;mu&gt;1.2&lt;/mu&gt;</code>。
+  </div>
+</section>
+
+<footer>
+  <p>物理基础卷 · 参数：M = 0.756 kg，r = 0.0325 m，L ≈ 0.0345 m，I<sub>w</sub> ≈ 2×10⁻⁵ kg·m²，g = 9.8（gz-sim 默认）。
+  配套：理论卷（完整拉格朗日推导与估计理论）、简化实现卷（一维 KF 代码）、Gazebo 实践卷（世界搭建与实验流程）。</p>
+</footer>
+
+</div>
+</body>
+</html>

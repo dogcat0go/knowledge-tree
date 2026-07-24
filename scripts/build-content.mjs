@@ -1,8 +1,12 @@
-// 扫描 content/ 目录，把 Markdown 知识树编译成 apps/web/public/data/tree.json，
-// 并将整个 content 目录复制到 apps/web/public/content 供前端引用图片等资源。
+// 内容与结构分离的构建脚本：
+//   内容池 = content/<project>/ 下所有 .md 文件（存放位置不影响树结构）
+//   结构   = content/<project>/tree.yaml（树的形状只由它决定）
+// 输出 apps/web/public/data/tree.json，并复制 content/ 到 public 供图片引用。
+// 兼容：项目没有 tree.yaml 时退回「目录即结构」的旧模式。
 import fs from "node:fs";
 import path from "node:path";
 import matter from "gray-matter";
+import { load as yamlLoad } from "js-yaml";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const CONTENT_DIR = path.join(ROOT, "content");
@@ -23,7 +27,6 @@ function parseMd(file) {
  */
 function splitSections(node) {
   const parts = node.content.split(/^(?=## )/m);
-  // 正文直接以 ## 开头时，split 不会产生空的首片段，手动补上空介绍段
   if (parts[0].startsWith("## ")) parts.unshift("");
   if (parts.length <= 1) return;
   node.content = parts[0].trim();
@@ -60,11 +63,121 @@ function splitSections(node) {
   });
 }
 
-/**
- * 递归构建某个目录下的子节点列表。
- * 目录 = 分支节点（元信息取自 _index.md），普通 .md 文件 = 叶子节点。
- */
-function buildChildren(absDir, relDir) {
+/** 扫描项目目录下全部 .md（不含 project.md/_index.md），构成内容池 */
+function scanPool(projectDir, projectId) {
+  const pool = new Map();
+  const walk = (absDir, relDir) => {
+    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (entry.name !== "assets") walk(path.join(absDir, entry.name), `${relDir}/${entry.name}`);
+        continue;
+      }
+      if (!entry.name.endsWith(".md")) continue;
+      if (entry.name === "project.md" || entry.name === "_index.md") continue;
+      const id = entry.name.replace(/\.md$/, "");
+      if (pool.has(id)) {
+        console.warn(`[build-content] 警告: 内容池中 id "${id}" 重复（${relDir}），后者被忽略`);
+        continue;
+      }
+      const { meta, body } = parseMd(path.join(absDir, entry.name));
+      const node = {
+        id,
+        kind: "file",
+        title: meta.title ?? id,
+        level: meta.level ?? 1,
+        order: meta.order ?? 0,
+        requires: meta.requires ?? [],
+        dir: relDir,
+        content: body,
+        children: [],
+      };
+      if (meta.sections === true) splitSections(node);
+      pool.set(id, node);
+    }
+  };
+  walk(projectDir, projectId);
+  return pool;
+}
+
+/** 从内容池取节点（支持 文件id 或 文件id#章节id） */
+function poolGet(pool, id) {
+  if (id.includes("#")) {
+    const host = pool.get(id.split("#")[0]);
+    return host?.children.find((s) => s.id === id) ?? null;
+  }
+  return pool.get(id) ?? null;
+}
+
+/** 按 tree.yaml 组装树 */
+function buildFromYaml(entries, pool, projectId) {
+  // 在 yaml 中被显式挂载的章节，不再跟随宿主文件自动展示
+  const explicitSections = new Set();
+  const collect = (list) => {
+    for (const e of list ?? []) {
+      const id = typeof e === "string" ? e : e.id;
+      if (id?.includes("#")) explicitSections.add(id);
+      if (typeof e === "object" && e.children) collect(e.children);
+    }
+  };
+  collect(entries);
+
+  const useCount = new Map();
+
+  const materialize = (entry) => {
+    const o = typeof entry === "string" ? { id: entry } : entry;
+    const src = o.id ? poolGet(pool, o.id) : null;
+
+    let node;
+    if (src) {
+      const n = useCount.get(o.id) ?? 0;
+      useCount.set(o.id, n + 1);
+      node = structuredClone(src);
+      if (n > 0) {
+        // 同一知识点的第 2+ 次出现 = 引用（内容复用，只维护一份）
+        node.id = `${o.id}@${n + 1}`;
+        node.refTo = o.id;
+        node.children = [];
+      } else if (node.kind === "file") {
+        node.children = node.children.filter(
+          (s) => !explicitSections.has(s.id) && !(o.hide ?? []).includes(s.id),
+        );
+      }
+    } else {
+      if (o.id) {
+        console.warn(`[build-content] 警告: tree.yaml 引用的 "${o.id}" 在内容池中不存在`);
+      }
+      node = {
+        id: o.id ?? o.title ?? "branch",
+        kind: "branch",
+        title: o.title ?? o.id ?? "未命名分支",
+        level: o.level ?? 1,
+        order: 0,
+        requires: [],
+        dir: projectId,
+        content: o.id ? `> 内容节点 \`${o.id}\` 未找到。` : "",
+        children: [],
+      };
+    }
+
+    if (o.title) node.title = o.title;
+    if (o.level) node.level = Number(o.level);
+    if (o.requires) node.requires = o.requires;
+    if (o.children) node.children.push(...o.children.map(materialize));
+    return node;
+  };
+
+  const children = (entries ?? []).map(materialize);
+
+  for (const id of pool.keys()) {
+    if (!useCount.has(id)) {
+      console.warn(`[build-content] 提示: "${id}" 未挂载到 tree.yaml，不会出现在树上`);
+    }
+  }
+  return children;
+}
+
+/** 旧模式（无 tree.yaml）：目录即结构 */
+function buildChildrenFromDirs(absDir, relDir) {
   const nodes = [];
   for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
@@ -84,7 +197,7 @@ function buildChildren(absDir, relDir) {
         requires: meta.requires ?? [],
         dir: childRel,
         content: body,
-        children: buildChildren(childAbs, childRel),
+        children: buildChildrenFromDirs(childAbs, childRel),
       });
     } else if (
       entry.name.endsWith(".md") &&
@@ -92,26 +205,8 @@ function buildChildren(absDir, relDir) {
       entry.name !== "project.md"
     ) {
       const { meta, body } = parseMd(path.join(absDir, entry.name));
-      const id = entry.name.replace(/\.md$/, "");
-      if (meta.ref) {
-        // 引用占位节点：内容复用自 ref 指向的节点（文件 id 或 文件id#章节id），
-        // 未显式给出的字段（title/level/requires）在 resolveRefs 时继承目标节点
-        nodes.push({
-          id,
-          kind: "file",
-          refTo: String(meta.ref),
-          title: meta.title ?? null,
-          level: meta.level ?? null,
-          order: meta.order ?? 0,
-          requires: meta.requires ?? null,
-          dir: relDir,
-          content: "",
-          children: [],
-        });
-        continue;
-      }
       const node = {
-        id,
+        id: entry.name.replace(/\.md$/, ""),
         kind: "file",
         title: meta.title ?? entry.name,
         level: meta.level ?? 1,
@@ -129,57 +224,36 @@ function buildChildren(absDir, relDir) {
   return nodes;
 }
 
-/** 解析项目内的 ref 引用节点：内容始终取自目标节点，元信息未指定时继承。 */
-function resolveRefs(root) {
-  const map = new Map();
-  (function walk(n) {
-    map.set(n.id, n);
-    n.children.forEach(walk);
-  })(root);
-
-  for (const n of map.values()) {
-    if (!n.refTo) continue;
-    const target = map.get(n.refTo);
-    if (!target || target.refTo) {
-      console.warn(
-        `[build-content] 警告: 节点 ${n.id} 引用的 "${n.refTo}" 不存在或本身也是引用，已跳过`,
-      );
-      n.title ??= n.id;
-      n.level ??= 1;
-      n.requires ??= [];
-      n.content = `> 引用的节点 \`${n.refTo}\` 未找到。`;
-      continue;
-    }
-    n.title ??= target.title;
-    n.level ??= target.level;
-    n.requires ??= target.requires;
-    n.content = target.content;
-    n.dir = target.dir; // 图片相对路径按目标节点所在目录解析
-  }
-}
-
 function buildProject(projectId) {
   const projectDir = path.join(CONTENT_DIR, projectId);
   const projectFile = path.join(projectDir, "project.md");
   if (!fs.existsSync(projectFile)) return null;
   const { meta, body } = parseMd(projectFile);
-  const tree = {
-    id: projectId,
-    kind: "project",
-    title: meta.name ?? projectId,
-    level: 0,
-    order: 0,
-    requires: [],
-    dir: projectId,
-    content: body,
-    children: buildChildren(projectDir, projectId),
-  };
-  resolveRefs(tree);
+
+  const yamlFile = path.join(projectDir, "tree.yaml");
+  let children;
+  if (fs.existsSync(yamlFile)) {
+    const entries = yamlLoad(fs.readFileSync(yamlFile, "utf8"));
+    children = buildFromYaml(entries, scanPool(projectDir, projectId), projectId);
+  } else {
+    children = buildChildrenFromDirs(projectDir, projectId);
+  }
+
   return {
     id: projectId,
     name: meta.name ?? projectId,
     description: meta.description ?? "",
-    tree,
+    tree: {
+      id: projectId,
+      kind: "project",
+      title: meta.name ?? projectId,
+      level: 0,
+      order: 0,
+      requires: [],
+      dir: projectId,
+      content: body,
+      children,
+    },
   };
 }
 

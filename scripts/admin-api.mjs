@@ -1,176 +1,170 @@
 // 本地管理 API（仅 dev server 存在，不会出现在线上构建里）。
-// 所有操作的落点都是 content/ 下的源文件，改动会被 content-watcher 自动重新编译。
+// 拖拽/删除等结构操作只读写 content/<project>/tree.yaml，永远不修改 md 内容文件。
 import fs from "node:fs";
 import path from "node:path";
+import { load as yamlLoad, dump as yamlDump } from "js-yaml";
 import matter from "gray-matter";
 
 const CONTENT_DIR = path.resolve(import.meta.dirname, "..", "content");
 
-function safe(rel) {
-  const abs = path.resolve(CONTENT_DIR, rel);
-  if (!abs.startsWith(CONTENT_DIR + path.sep)) throw new Error(`路径越界: ${rel}`);
-  return abs;
+function yamlPath(project) {
+  if (!/^[\w-]+$/.test(project)) throw new Error(`非法项目 id: ${project}`);
+  const p = path.join(CONTENT_DIR, project, "tree.yaml");
+  if (!fs.existsSync(p))
+    throw new Error(`项目 ${project} 没有 tree.yaml（目录结构模式不支持在线编辑）`);
+  return p;
 }
 
-/** 与 build-content.mjs 一致的章节 id 规则：{#xxx} 显式 id，否则用序号 */
-function sectionKey(headingLine, index) {
-  const m = headingLine.match(/\{(.+)\}\s*$/);
-  if (m) {
-    for (const kv of m[1].trim().split(/\s+/)) {
-      if (kv.startsWith("#")) return kv.slice(1);
+function loadTree(project) {
+  return yamlLoad(fs.readFileSync(yamlPath(project), "utf8")) ?? [];
+}
+
+function saveTree(project, entries) {
+  fs.writeFileSync(
+    yamlPath(project),
+    yamlDump(entries, { lineWidth: 120, quotingType: '"' }),
+  );
+}
+
+const entryId = (e) => (typeof e === "string" ? e : e.id);
+
+/** 深度优先查找第一个匹配 id 的条目，返回 { parent, index }；找不到返回 null */
+function findEntry(entries, id) {
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (entryId(e) === id) return { parent: entries, index: i };
+    if (typeof e === "object" && Array.isArray(e.children)) {
+      const hit = findEntry(e.children, id);
+      if (hit) return hit;
     }
   }
-  return String(index + 1);
+  return null;
 }
 
-/** 移动 .md 文件到另一目录；正文里相对引用的图片复制过去（不动原文件，避免影响同目录其他文件） */
-function moveFile({ file, toDir }) {
-  const srcAbs = safe(file);
-  const dstDir = safe(toDir);
-  const dstAbs = path.join(dstDir, path.basename(srcAbs));
-  if (srcAbs === dstAbs) throw new Error("目标位置与当前相同");
-  if (fs.existsSync(dstAbs)) throw new Error("目标目录已存在同名文件");
+/** 把字符串条目升级为对象条目（需要挂 children / hide 时） */
+function toObjectEntry(parent, index) {
+  const e = parent[index];
+  if (typeof e === "string") parent[index] = { id: e };
+  return parent[index];
+}
 
-  const raw = fs.readFileSync(srcAbs, "utf8");
-  const srcDir = path.dirname(srcAbs);
-  for (const m of raw.matchAll(/!\[[^\]]*\]\((\.\/[^)]+)\)/g)) {
-    const a = path.resolve(srcDir, m[1]);
-    const b = path.resolve(dstDir, m[1]);
-    if (fs.existsSync(a) && !fs.existsSync(b)) {
-      fs.mkdirSync(path.dirname(b), { recursive: true });
-      fs.copyFileSync(a, b);
+/** 只读扫描：在项目目录里找到 <fileId>.md 并列出其章节 id（按正文顺序） */
+function listSections(project, fileId) {
+  const findFile = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (entry.name === "assets") continue;
+        const hit = findFile(path.join(dir, entry.name));
+        if (hit) return hit;
+      } else if (entry.name === `${fileId}.md`) {
+        return path.join(dir, entry.name);
+      }
     }
-  }
-  fs.renameSync(srcAbs, dstAbs);
-}
-
-/** 从解析后的正文中提取指定章节，返回 { found, rest } */
-function extractSection(content, sectionId) {
-  const parts = content.split(/^(?=## )/m);
-  if (parts[0].startsWith("## ")) parts.unshift("");
-  let found = null;
-  const kept = [parts[0]];
-  parts.slice(1).forEach((chunk, i) => {
-    const nl = chunk.indexOf("\n");
-    const heading = (nl === -1 ? chunk : chunk.slice(0, nl)).replace(/^##\s*/, "");
-    if (!found && sectionKey(heading, i) === String(sectionId)) found = chunk;
-    else kept.push(chunk);
-  });
-  return { found, rest: kept.join("") };
+    return null;
+  };
+  const file = findFile(path.join(CONTENT_DIR, project));
+  if (!file) return [];
+  const { data, content } = matter(fs.readFileSync(file, "utf8"));
+  if (data.sections !== true) return [];
+  return content
+    .split(/^(?=## )/m)
+    .filter((chunk) => chunk.startsWith("## "))
+    .map((chunk, i) => {
+      const heading = chunk.split("\n")[0];
+      const m = heading.match(/\{(.+)\}\s*$/);
+      const idAttr = m?.[1].trim().split(/\s+/).find((kv) => kv.startsWith("#"));
+      return `${fileId}#${idAttr ? idAttr.slice(1) : i + 1}`;
+    });
 }
 
 /**
- * 全项目同步节点 id 变更：把所有 md 中 requires / ref 里的 oldId 替换为 newId
- * （newId 传 null 表示节点已删除，直接移除该引用）。
+ * 目标是「随宿主自动展示」的章节（yaml 里没有条目）时，把宿主文件的章节列表
+ * 显式展开进 yaml（此后顺序完全由 yaml 控制），返回目标章节的新位置。
+ * excludeId：正在被移动的节点，不参与展开（避免展开后又插入造成重复）。
  */
-function rewriteReferences(projectRoot, oldId, newId) {
-  const mapId = (r) => (r === oldId ? (newId ? [newId] : []) : [r]);
-  const walk = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) {
-        walk(p);
-        continue;
-      }
-      if (!e.name.endsWith(".md")) continue;
-      const f = matter(fs.readFileSync(p, "utf8"));
-      let changed = false;
+function expandHostSections(entries, project, sectionId, excludeId) {
+  const hostId = sectionId.split("#")[0];
+  const host = findEntry(entries, hostId);
+  if (!host) return null;
 
-      if (Array.isArray(f.data.requires) && f.data.requires.includes(oldId)) {
-        f.data.requires = f.data.requires.flatMap(mapId);
-        if (f.data.requires.length === 0) delete f.data.requires;
-        changed = true;
-      }
-      if (f.data.ref === oldId && newId) {
-        f.data.ref = newId;
-        changed = true;
-      }
-
-      // 章节标题行内的 requires=a,b
-      const content = f.content.replace(
-        /^(##[^\n{]*\{[^}\n]*requires=)([^\s}]+)/gm,
-        (line, pre, list) => {
-          if (!list.split(",").includes(oldId)) return line;
-          changed = true;
-          const items = list.split(",").flatMap(mapId);
-          return items.length ? `${pre}${items.join(",")}` : pre.replace(/requires=$/, "").trimEnd();
-        },
-      );
-      if (content !== f.content) f.content = content;
-
-      if (changed) fs.writeFileSync(p, matter.stringify(f.content, f.data));
+  // 已在 yaml 其他位置显式挂载的章节保持原位，不重复展开
+  const explicit = new Set();
+  const collect = (list) => {
+    for (const e of list) {
+      const id = entryId(e);
+      if (id?.includes("#")) explicit.add(id);
+      if (typeof e === "object" && Array.isArray(e.children)) collect(e.children);
     }
   };
-  walk(projectRoot);
-}
+  collect(entries);
 
-function projectRootOf(rel) {
-  return path.join(CONTENT_DIR, rel.split("/")[0]);
-}
-
-/** 把源文件中的一个 ## 章节剪切到目标文件末尾，并同步更新全项目对它的引用 */
-function moveSection({ file, sectionId, toFile }) {
-  const srcAbs = safe(file);
-  const dstAbs = safe(toFile);
-  if (srcAbs === dstAbs) throw new Error("章节已在该文件中");
-
-  const src = matter(fs.readFileSync(srcAbs, "utf8"));
-  const { found, rest } = extractSection(src.content, sectionId);
-  if (!found) throw new Error(`源文件中未找到章节 ${sectionId}`);
-
-  const dst = matter(fs.readFileSync(dstAbs, "utf8"));
-  const hasExplicitId = !/^\d+$/.test(String(sectionId));
-  // 隐式序号 id：移入后的新序号 = 目标文件已有章节数 + 1
-  const newKey = hasExplicitId
-    ? sectionId
-    : String((dst.content.match(/^## /gm)?.length ?? 0) + 1);
-
-  dst.data.sections = true;
-  fs.writeFileSync(
-    dstAbs,
-    matter.stringify(`${dst.content.trimEnd()}\n\n${found.trim()}\n`, dst.data),
+  const e = toObjectEntry(host.parent, host.index);
+  const hidden = e.hide ?? [];
+  const sections = listSections(project, hostId).filter(
+    (s) => s !== excludeId && !hidden.includes(s) && !explicit.has(s),
   );
-  fs.writeFileSync(srcAbs, matter.stringify(`${rest.trimEnd()}\n`, src.data));
-
-  const oldId = `${path.basename(srcAbs, ".md")}#${sectionId}`;
-  const newId = `${path.basename(dstAbs, ".md")}#${newKey}`;
-  rewriteReferences(projectRootOf(file), oldId, newId);
+  e.children = [...sections, ...(e.children ?? [])];
+  delete e.hide; // 全部显式化后，隐藏 = 不出现在列表里
+  return findEntry(entries, sectionId);
 }
 
-/** 删除文件节点或章节节点，并清理全项目指向它的 requires */
-function deleteNode({ file, sectionId }) {
-  const abs = safe(file);
-  const base = path.basename(abs, ".md");
+/**
+ * 移动/复制节点：
+ *   position=child 挂为目标的子节点；position=after 插入为目标的后一个兄弟（可用于排序）
+ *   copy=true 时不移除原条目（= 创建引用，知识点复用）
+ */
+function placeNode({ project, id, targetId, position = "child", copy = false }) {
+  id = String(id).split("@")[0];
+  targetId = String(targetId).split("@")[0];
+  if (id === targetId) throw new Error("源和目标相同");
+  if (id === project) throw new Error("项目根节点不支持移动");
 
-  if (sectionId != null) {
-    const src = matter(fs.readFileSync(abs, "utf8"));
-    const { found, rest } = extractSection(src.content, sectionId);
-    if (!found) throw new Error(`未找到章节 ${sectionId}`);
-    fs.writeFileSync(abs, matter.stringify(`${rest.trimEnd()}\n`, src.data));
-    rewriteReferences(projectRootOf(file), `${base}#${sectionId}`, null);
+  const entries = loadTree(project);
+
+  // 取出（或构造）要放置的条目；先移除源，若目标在源的子树里会随之找不到，天然防环
+  let moving = id;
+  if (!copy) {
+    const src = findEntry(entries, id);
+    if (src) moving = src.parent.splice(src.index, 1)[0];
+  }
+
+  if (targetId === project) {
+    entries.push(moving);
   } else {
-    // 连同文件内全部章节的引用一起清理
-    const src = matter(fs.readFileSync(abs, "utf8"));
-    fs.rmSync(abs);
-    const root = projectRootOf(file);
-    rewriteReferences(root, base, null);
-    const headings = src.content.match(/^##[^\n]*/gm) ?? [];
-    headings.forEach((h, i) => {
-      rewriteReferences(root, `${base}#${sectionKey(h.replace(/^##\s*/, ""), i)}`, null);
-    });
+    let hit = findEntry(entries, targetId);
+    if (!hit && targetId.includes("#")) {
+      hit = expandHostSections(entries, project, targetId, copy ? null : id);
+    }
+    if (!hit) throw new Error("目标不存在，或位于被移动节点的子树内");
+
+    if (position === "after") {
+      hit.parent.splice(hit.index + 1, 0, moving);
+    } else {
+      const target = toObjectEntry(hit.parent, hit.index);
+      (target.children ??= []).push(moving);
+    }
   }
+  saveTree(project, entries);
 }
 
-/** 在目标目录创建一个 ref 引用占位文件（复用知识点，原文不动） */
-function createRef({ targetId, toDir }) {
-  const dstDir = safe(toDir);
-  const base =
-    targetId.split("#").pop().replace(/[^\w\u4e00-\u9fa5-]/g, "") || "node";
-  let name = `${base}-ref.md`;
-  for (let i = 2; fs.existsSync(path.join(dstDir, name)); i++) {
-    name = `${base}-ref-${i}.md`;
+/** 从树结构中移除节点（md 内容文件保留不动） */
+function removeNode({ project, id }) {
+  id = String(id).split("@")[0];
+  const entries = loadTree(project);
+  const hit = findEntry(entries, id);
+
+  if (hit) {
+    hit.parent.splice(hit.index, 1);
+  } else if (id.includes("#")) {
+    // 随宿主自动展示的章节：在宿主条目上记 hide，列表中隐藏
+    const host = findEntry(entries, id.split("#")[0]);
+    if (!host) throw new Error(`未找到章节 ${id} 的宿主条目`);
+    const e = toObjectEntry(host.parent, host.index);
+    (e.hide ??= []).push(id);
+  } else {
+    throw new Error(`树中未找到节点 ${id}`);
   }
-  fs.writeFileSync(path.join(dstDir, name), matter.stringify("", { ref: targetId }));
+  saveTree(project, entries);
 }
 
 function readBody(req) {
@@ -183,10 +177,8 @@ function readBody(req) {
 }
 
 const HANDLERS = {
-  "/move-file": moveFile,
-  "/move-section": moveSection,
-  "/create-ref": createRef,
-  "/delete-node": deleteNode,
+  "/place-node": placeNode,
+  "/remove-node": removeNode,
 };
 
 export function adminApi() {

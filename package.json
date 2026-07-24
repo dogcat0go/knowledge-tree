@@ -11,6 +11,7 @@
     "build": "npm run build:content && npm run build --workspace web"
   },
   "devDependencies": {
-    "gray-matter": "^4.0.3"
+    "gray-matter": "^4.0.3",
+    "js-yaml": "^5.2.1"
   }
 }

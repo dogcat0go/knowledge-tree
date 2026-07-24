@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { VueFlow, useVueFlow } from "@vue-flow/core";
 import type { Edge, Node, NodeDragEvent, NodeMouseEvent } from "@vue-flow/core";
 import { Background } from "@vue-flow/background";
@@ -14,64 +14,95 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   select: [id: string];
-  /** 拖放结束：target 为 null 表示没落在任何节点上 */
   drop: [payload: { source: TreeNode; target: TreeNode | null; alt: boolean }];
 }>();
 
-const { getIntersectingNodes } = useVueFlow();
+const { getIntersectingNodes, fitView } = useVueFlow();
 
 const COL_W = 320;
 const ROW_H = 110;
 
+/** 折叠的节点 id；默认折叠所有有子节点的非根节点，避免大树一次铺开 */
+const collapsed = ref(new Set<string>());
+
+function collectCollapsible(n: TreeNode, skipRoot: boolean, into: Set<string>) {
+  if (n.children.length > 0) {
+    if (!skipRoot) into.add(n.id);
+    for (const c of n.children) collectCollapsible(c, false, into);
+  }
+}
+
+watch(
+  () => props.root.id,
+  () => {
+    const next = new Set<string>();
+    collectCollapsible(props.root, true, next);
+    collapsed.value = next;
+  },
+  { immediate: true },
+);
+
+function toggle(id: string) {
+  const next = new Set(collapsed.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  collapsed.value = next;
+  requestAnimationFrame(() => fitView({ padding: 0.15, duration: 200 }));
+}
+
+function expandAll() {
+  collapsed.value = new Set();
+  requestAnimationFrame(() => fitView({ padding: 0.15, duration: 200 }));
+}
+
+function collapseBranches() {
+  const next = new Set<string>();
+  collectCollapsible(props.root, true, next);
+  collapsed.value = next;
+  requestAnimationFrame(() => fitView({ padding: 0.15, duration: 200 }));
+}
+
 const graph = computed(() => {
   const nodes: Node[] = [];
   const edges: Edge[] = [];
-  const all = new Map<string, TreeNode>();
+  const folded = collapsed.value;
   let row = 0;
 
-  // 横向分层布局：深度决定列，叶子按行排，分支节点垂直居中于其子树
   const place = (n: TreeNode, depth: number): number => {
-    all.set(n.id, n);
     let y: number;
-    if (n.children.length === 0) {
+    const kids = n.children;
+    const isFolded = kids.length > 0 && folded.has(n.id);
+    if (kids.length === 0 || isFolded) {
       y = row++ * ROW_H;
     } else {
-      const ys = n.children.map((c) => place(c, depth + 1));
+      const ys = kids.map((c) => place(c, depth + 1));
       y = (ys[0] + ys[ys.length - 1]) / 2;
     }
     nodes.push({
       id: n.id,
       type: "skill",
       position: { x: depth * COL_W, y },
-      data: n,
+      data: {
+        ...n,
+        _collapsible: kids.length > 0,
+        _collapsed: isFolded,
+        _childCount: kids.length,
+      },
     });
-    for (const c of n.children) {
-      edges.push({
-        id: `t:${n.id}->${c.id}`,
-        source: n.id,
-        target: c.id,
-        type: "smoothstep",
-        class: "edge-tree",
-      });
+    if (!isFolded) {
+      for (const c of kids) {
+        edges.push({
+          id: `t:${n.id}->${c.id}`,
+          source: n.id,
+          target: c.id,
+          type: "smoothstep",
+          class: "edge-tree",
+        });
+      }
     }
     return y;
   };
   place(props.root, 0);
-
-  // requires 前置依赖连线（虚线高亮）
-  for (const n of all.values()) {
-    for (const r of n.requires) {
-      if (all.has(r)) {
-        edges.push({
-          id: `r:${r}->${n.id}`,
-          source: r,
-          target: n.id,
-          animated: true,
-          class: "edge-requires",
-        });
-      }
-    }
-  }
   return { nodes, edges };
 });
 
@@ -91,23 +122,36 @@ function onNodeDragStop(e: NodeDragEvent) {
 </script>
 
 <template>
-  <VueFlow
-    class="skill-tree"
-    :nodes="graph.nodes"
-    :edges="graph.edges"
-    :min-zoom="0.2"
-    :max-zoom="2"
-    :nodes-draggable="editable === true"
-    :nodes-connectable="false"
-    :edges-updatable="false"
-    fit-view-on-init
-    @node-click="onNodeClick"
-    @node-drag-stop="onNodeDragStop"
-  >
-    <Background :gap="26" pattern-color="#2c3444" />
-    <Controls :show-interactive="false" position="bottom-right" />
-    <template #node-skill="nodeProps">
-      <SkillNode :node="nodeProps.data" :active="nodeProps.id === selectedId" />
-    </template>
-  </VueFlow>
+  <div class="skill-tree-wrap">
+    <div class="tree-fold-bar">
+      <button type="button" class="tree-fold-btn" @click="expandAll">全部展开</button>
+      <button type="button" class="tree-fold-btn" @click="collapseBranches">折叠分支</button>
+    </div>
+    <VueFlow
+      class="skill-tree"
+      :nodes="graph.nodes"
+      :edges="graph.edges"
+      :min-zoom="0.2"
+      :max-zoom="2"
+      :nodes-draggable="editable === true"
+      :nodes-connectable="false"
+      :edges-updatable="false"
+      fit-view-on-init
+      @node-click="onNodeClick"
+      @node-drag-stop="onNodeDragStop"
+    >
+      <Background :gap="26" pattern-color="#2c3444" />
+      <Controls :show-interactive="false" position="bottom-right" />
+      <template #node-skill="nodeProps">
+        <SkillNode
+          :node="nodeProps.data"
+          :active="nodeProps.id === selectedId"
+          :collapsible="nodeProps.data._collapsible"
+          :collapsed="nodeProps.data._collapsed"
+          :child-count="nodeProps.data._childCount"
+          @toggle="toggle(nodeProps.id)"
+        />
+      </template>
+    </VueFlow>
+  </div>
 </template>

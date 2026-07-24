@@ -50,32 +50,28 @@ async function onDrop({
   alt: boolean;
 }) {
   version.value++;
-  if (!target || target.id === source.id) return;
+  if (!target || target.id === source.id || !project.value) return;
   try {
-    if (alt) {
-      if (source.kind !== "file" && source.kind !== "section")
-        throw new Error("只有文件或章节可以被引用");
-      await api("create-ref", { targetId: source.id, toDir: target.dir });
-      status.value = `已在「${target.title}」处创建对「${source.title}」的引用`;
-    } else if (source.kind === "file") {
-      await api("move-file", {
-        file: `${source.dir}/${source.id}.md`,
-        toDir: target.dir,
-      });
-      status.value = `已移动「${source.title}」到 ${target.dir}/`;
-    } else if (source.kind === "section") {
-      if (target.kind !== "file")
-        throw new Error("章节只能拖到文件节点上（合并进该文件）");
-      await api("move-section", {
-        file: `${source.dir}/${source.id.split("#")[0]}.md`,
-        sectionId: source.id.split("#")[1],
-        toFile: `${target.dir}/${target.id}.md`,
-      });
-      status.value = `已把章节「${source.title}」移入「${target.title}」`;
-    } else {
-      throw new Error("项目/分支目录节点暂不支持拖移");
-    }
-    // 文件已改动，content-watcher 会自动重编译并刷新页面
+    if (source.kind === "project") throw new Error("项目根节点不支持拖移");
+    // 结构操作只改 tree.yaml：拖到项目根/有子节点的节点上 = 挂为子节点，
+    // 拖到叶子节点上 = 插入为其后一个兄弟（排序）；Alt = 复制引用
+    const position =
+      target.kind === "project" || target.children.length > 0
+        ? "child"
+        : "after";
+    await api("place-node", {
+      project: project.value.id,
+      id: source.id,
+      targetId: target.id,
+      position,
+      copy: alt,
+    });
+    status.value = alt
+      ? `已在「${target.title}」处创建对「${source.title}」的引用`
+      : position === "child"
+        ? `已把「${source.title}」挂到「${target.title}」下`
+        : `已把「${source.title}」移到「${target.title}」之后`;
+    // tree.yaml 已改动，content-watcher 会自动重编译并刷新页面
   } catch (e) {
     status.value = `操作失败: ${e instanceof Error ? e.message : e}`;
   }
@@ -83,27 +79,19 @@ async function onDrop({
 
 async function onDelete() {
   const n = selected.value;
-  if (!n) return;
-  const hint =
-    n.kind === "section"
-      ? "将从源文件中删除该章节"
-      : "将删除对应 .md 文件（含其中全部章节）";
-  if (!confirm(`确定删除「${n.title}」？${hint}，指向它的 requires 引用会一并清理。`))
+  if (!n || !project.value) return;
+  if (
+    !confirm(
+      `确定把「${n.title}」从树结构中移除？只改 tree.yaml，md 内容文件保留不动。`,
+    )
+  )
     return;
   try {
-    await api(
-      "delete-node",
-      n.kind === "section"
-        ? {
-            file: `${n.dir}/${n.id.split("#")[0]}.md`,
-            sectionId: n.id.split("#")[1],
-          }
-        : { file: `${n.dir}/${n.id}.md` },
-    );
-    status.value = `已删除「${n.title}」`;
+    await api("remove-node", { project: project.value.id, id: n.id });
+    status.value = `已从树中移除「${n.title}」（内容文件保留）`;
     close();
   } catch (e) {
-    status.value = `删除失败: ${e instanceof Error ? e.message : e}`;
+    status.value = `移除失败: ${e instanceof Error ? e.message : e}`;
   }
 }
 
@@ -120,7 +108,7 @@ function close() {
     <div class="admin-banner">
       <strong>管理模式（本地）</strong>
       <span>
-        拖动节点到目标节点上 = 移动（文件→目录 / 章节→文件）；Alt+拖动 = 创建引用；点击节点预览
+        所有操作只改 tree.yaml，不动 md 文件。拖到分支/项目上 = 挂为子节点；拖到叶子上 = 排到它后面；Alt+拖动 = 复制引用；点击节点可预览/移除
       </span>
       <span v-if="status" class="admin-status">{{ status }}</span>
       <RouterLink v-if="project" :to="`/tree/${project.id}`" class="admin-exit">

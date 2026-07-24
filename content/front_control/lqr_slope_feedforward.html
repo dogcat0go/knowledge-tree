@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>把斜坡角接进 LQR：前馈力矩 + 平衡点搬移的完整控制链路</title>
+<style>
+  :root{
+    --paper:#F4F6F7; --panel:#FFFFFF; --ink:#1C2B36; --ink-soft:#4A5B68;
+    --line:#DCE3E8; --alpha:#C96A10; --theta:#2B6E8F; --odom:#3D7A4A;
+    --code-bg:#22303B; --code-ink:#E8EEF2; --warn-bg:#FBF3E8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--paper);color:var(--ink);
+    font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",-apple-system,sans-serif;
+    font-size:16px;line-height:1.85}
+  .wrap{max-width:860px;margin:0 auto;padding:0 24px 96px}
+  header.hero{padding:56px 0 32px;border-bottom:1px solid var(--line)}
+  .kicker{font-family:ui-monospace,Consolas,monospace;font-size:13px;letter-spacing:.12em;
+    color:var(--ink-soft);text-transform:uppercase;margin-bottom:14px}
+  h1{font-family:"Noto Serif SC","Songti SC",serif;font-size:clamp(25px,4vw,34px);
+    font-weight:700;line-height:1.4;margin-bottom:16px}
+  .hero p.lede{font-size:16.5px;color:var(--ink-soft);max-width:62ch}
+  .c-alpha{color:var(--alpha);font-weight:600}
+  .c-theta{color:var(--theta);font-weight:600}
+  nav.toc{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:20px 24px;margin:32px 0}
+  nav.toc h2{font-size:14px;font-family:ui-monospace,monospace;letter-spacing:.1em;
+    color:var(--ink-soft);margin-bottom:8px}
+  nav.toc ol{list-style:none;counter-reset:toc}
+  nav.toc li{counter-increment:toc;padding:2px 0}
+  nav.toc li::before{content:counter(toc,decimal-leading-zero);
+    font-family:ui-monospace,monospace;font-size:12.5px;color:var(--alpha);margin-right:12px}
+  nav.toc a{color:var(--ink);text-decoration:none;border-bottom:1px dotted var(--line)}
+  section{margin-top:56px}
+  h2.sec{font-family:"Noto Serif SC","Songti SC",serif;font-size:24px;font-weight:700;
+    padding-bottom:10px;border-bottom:2px solid var(--ink);margin-bottom:22px}
+  h2.sec .no{font-family:ui-monospace,monospace;font-size:14px;font-weight:400;
+    color:var(--alpha);vertical-align:middle;margin-right:12px}
+  h3{font-size:18px;font-weight:700;margin:28px 0 12px}
+  p{margin:12px 0}
+  ul.plain,ol.plain{margin:12px 0 12px 1.4em}
+  ul.plain li,ol.plain li{margin:6px 0}
+  .eq{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--theta);
+    border-radius:8px;padding:14px 20px;margin:16px 0;text-align:center;
+    font-family:Georgia,"Times New Roman",serif;font-size:17px;overflow-x:auto;line-height:2.0}
+  .eq.key{border-left-color:var(--alpha);background:#FDFAF5}
+  .eq i{font-style:italic}
+  .im{font-family:Georgia,serif;white-space:nowrap}
+  .im i{font-style:italic}
+  .fr{display:inline-flex;flex-direction:column;vertical-align:-0.65em;text-align:center;
+    margin:0 3px;line-height:1.3;font-size:.94em}
+  .fr>span:first-child{padding:0 5px;border-bottom:1.4px solid currentColor;display:block}
+  .fr>span:last-child{padding:0 5px;display:block}
+  sub,sup{font-size:.72em}
+  sup{margin-left:.13em}
+  .thm{border:1.5px solid var(--ink);border-radius:8px;padding:14px 20px;
+    margin:20px 0;background:var(--panel)}
+  .thm .tag{display:inline-block;background:var(--ink);color:#fff;font-size:12.5px;
+    font-family:ui-monospace,monospace;border-radius:4px;padding:2px 10px;
+    margin-bottom:8px;letter-spacing:.08em}
+  .thm.res{border-color:var(--alpha)}
+  .thm.res .tag{background:var(--alpha)}
+  .callout{background:var(--warn-bg);border:1px solid #EAD9C0;border-radius:8px;
+    padding:14px 18px;margin:18px 0;font-size:15px}
+  .callout b:first-child{color:var(--alpha)}
+  .note{background:#EDF3F6;border:1px solid #D3E1E9;border-radius:8px;
+    padding:14px 18px;margin:18px 0;font-size:15px}
+  pre{background:var(--code-bg);color:var(--code-ink);border-radius:10px;
+    padding:18px 20px;margin:16px 0;overflow-x:auto;font-size:13.5px;line-height:1.7;
+    font-family:ui-monospace,"SF Mono",Consolas,monospace}
+  pre .cm{color:#8FA6B5}
+  code.inline{background:#E6ECF0;border-radius:4px;padding:1px 6px;
+    font-family:ui-monospace,monospace;font-size:13.5px}
+  table{width:100%;border-collapse:collapse;margin:16px 0;font-size:14.5px;background:var(--panel)}
+  th,td{border:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}
+  th{background:#EBF0F3;font-weight:600}
+  .figure{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:22px;margin:24px 0}
+  .figure figcaption{font-size:13.5px;color:var(--ink-soft);margin-top:10px;text-align:center}
+  footer{margin-top:72px;padding-top:18px;border-top:1px solid var(--line);
+    font-size:13.5px;color:var(--ink-soft)}
+  @media (max-width:640px){.wrap{padding:0 16px 64px}.eq{font-size:15px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="kicker">TWIP 平衡车 · 控制集成卷 · 前馈斜坡补偿</div>
+  <h1>把斜坡角接进 LQR<br><span style="font-size:.62em;color:var(--ink-soft)">前馈力矩 + 平衡点搬移的完整控制链路</span></h1>
+  <p class="lede">
+    估计器辛苦算出的 <span class="c-alpha">α̂</span> 怎么用？直接的想法是"折算成一个力加进去"——
+    这对了<b>一半</b>。前馈力矩解决"出多少力顶住坡"，但漏掉了另一半：坡上的平衡姿态根本不是竖直的。
+    只补前馈不搬平衡点，LQR 会执着地把车拉回竖直、与保持力矩持续对抗——正是你此前诊断过的现象。
+    本卷给出完整控制律 <span class="im"><i>τ</i> = <i>τ</i><sub>ff</sub>(<i>α̂</i>) − <i>K</i>(<i>x̂</i> − <i>x</i><sub>ref</sub>(<i>α̂</i>))</span>、
+    整条链路框图，并论证为什么它不破坏原有 LQR 的平衡。
+  </p>
+</header>
+
+<nav class="toc">
+  <h2>CONTENTS</h2>
+  <ol>
+    <li><a href="#s1">先厘清：α̂ 不是一个状态，不能直接"喂"给 LQR</a></li>
+    <li><a href="#s2">完整控制链路框图</a></li>
+    <li><a href="#s3">第一件事：前馈力矩 τ<sub>ff</sub>（"折算成力"这一半）</a></li>
+    <li><a href="#s4">第二件事：平衡点搬移 θ<sub>eq</sub>（被忽略的另一半）</a></li>
+    <li><a href="#s5">为什么这样不破坏原有 LQR 平衡</a></li>
+    <li><a href="#s6">完整控制律与伪代码</a></li>
+    <li><a href="#s7">三个工程接缝：代数环、抗饱和、无扰切换</a></li>
+    <li><a href="#s8">验证实验与增益调度（进阶）</a></li>
+    <li><a href="#s9">检查清单与常见误解</a></li>
+  </ol>
+</nav>
+
+<!-- ============ 1 ============ -->
+<section id="s1">
+  <h2 class="sec"><span class="no">01</span>先厘清：α̂ 不是一个状态，不能直接"喂"给 LQR</h2>
+  <p>一个常见的误接法：把 α̂ 塞进状态向量、给它配一个反馈增益。<b>这是错的</b>。LQR 的状态 x = [θ, θ̇, s, v] 是"机器人自己的运动状态"，控制器的使命是把它们调节到参考值。而 α 是<b>环境属性</b>，不是你要调节的对象——你无法"把坡度控制到零"。α̂ 的正确身份是<b>已知扰动</b>：它改变了系统的平衡点和维持平衡所需的力，控制器要做的是<b>补偿</b>它，而不是<b>反馈</b>它。</p>
+  <p>补偿这个扰动，恰好需要两个动作，对应坡上平衡的两个特征（理论卷式 8）：</p>
+  <div class="eq key">
+    <i>τ</i><sub>eq</sub> = <i>M g r</i> sin <i>α</i>
+    &nbsp;&nbsp;&nbsp;（坡上定点需要持续力矩）
+    &nbsp;&nbsp;;&nbsp;&nbsp;
+    sin <i>θ</i><sub>eq</sub> = <span class="fr"><span><i>M r</i></span><span><i>m<sub>b</sub> L</i></span></span> sin <i>α</i>
+    &nbsp;&nbsp;（且车体必须前倾）
+  </div>
+  <ul class="plain">
+    <li><b>τ<sub>eq</sub> ≠ 0</b> → 需要<b>前馈力矩</b>把这份持续力矩直接送出去（§3）。这就是你说的"折算成力"。</li>
+    <li><b>θ<sub>eq</sub> ≠ 0</b> → 需要<b>搬移 LQR 的平衡点</b>，告诉它"坡上该稳在 θ<sub>eq</sub>，不是 0"（§4）。这一半最容易漏。</li>
+  </ul>
+  <div class="callout">
+    <b>为什么 θ<sub>eq</sub> 不能忽略：</b>你这台车 Mr/(m<sub>b</sub>L) ≈ 1（r ≈ L），所以 <b>θ<sub>eq</sub> ≈ α</b>——
+    10° 坡上车体要前倾约 10°，与坡角同量级，绝非小量。若 LQR 参考仍是 θ = 0，它会拼命把这 10° 的前倾"纠正"回竖直，
+    而竖直在坡上不是平衡态，于是持续对抗——这正是"LQR 与保持力矩打架"的机理。
+  </div>
+</section>
+
+<!-- ============ 2 ============ -->
+<section id="s2">
+  <h2 class="sec"><span class="no">02</span>完整控制链路框图</h2>
+  <figure class="figure">
+    <svg viewBox="0 0 760 380" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto" font-family="ui-monospace,monospace" font-size="12.5">
+      <defs>
+        <marker id="ar" markerWidth="9" markerHeight="9" refX="7.5" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#4A5B68"/></marker>
+        <marker id="arA" markerWidth="9" markerHeight="9" refX="7.5" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#C96A10"/></marker>
+      </defs>
+      <!-- 估计器块 -->
+      <rect x="20" y="150" width="120" height="70" rx="7" fill="#EDF3F6" stroke="#2B6E8F" stroke-width="1.6"/>
+      <text x="80" y="178" text-anchor="middle" fill="#2B6E8F" font-weight="700">姿态/里程计</text>
+      <text x="80" y="196" text-anchor="middle" fill="#2B6E8F">→ x̂=[θ̂,θ̇,ŝ,v̂]</text>
+      <!-- 斜坡 KF -->
+      <rect x="20" y="255" width="120" height="60" rx="7" fill="#FDFAF5" stroke="#C96A10" stroke-width="1.6"/>
+      <text x="80" y="280" text-anchor="middle" fill="#C96A10" font-weight="700">斜坡 KF</text>
+      <text x="80" y="298" text-anchor="middle" fill="#C96A10">→ α̂</text>
+      <!-- x_ref 生成 -->
+      <rect x="200" y="255" width="150" height="60" rx="7" fill="#FFFFFF" stroke="#C96A10" stroke-width="1.4"/>
+      <text x="275" y="278" text-anchor="middle" fill="#C96A10" font-weight="700">参考生成</text>
+      <text x="275" y="296" text-anchor="middle" fill="#1C2B36">x_ref=[θ_eq(α̂),0,s*,0]</text>
+      <!-- 求和点 -->
+      <circle cx="270" cy="185" r="18" fill="#FFFFFF" stroke="#1C2B36" stroke-width="1.6"/>
+      <text x="270" y="190" text-anchor="middle" fill="#1C2B36" font-size="15">−</text>
+      <text x="248" y="168" fill="#1C2B36" font-size="14">e</text>
+      <!-- LQR -->
+      <rect x="360" y="158" width="90" height="54" rx="7" fill="#FFFFFF" stroke="#1C2B36" stroke-width="1.6"/>
+      <text x="405" y="182" text-anchor="middle" fill="#1C2B36" font-weight="700">−K·e</text>
+      <text x="405" y="200" text-anchor="middle" fill="#4A5B68" font-size="11">(增益不变)</text>
+      <!-- 前馈块 -->
+      <rect x="360" y="255" width="150" height="60" rx="7" fill="#FDFAF5" stroke="#C96A10" stroke-width="1.4"/>
+      <text x="435" y="278" text-anchor="middle" fill="#C96A10" font-weight="700">前馈 τ_ff</text>
+      <text x="435" y="296" text-anchor="middle" fill="#1C2B36">= Mgr·sin α̂</text>
+      <!-- 力矩求和 -->
+      <circle cx="530" cy="185" r="18" fill="#FFFFFF" stroke="#1C2B36" stroke-width="1.6"/>
+      <text x="530" y="190" text-anchor="middle" fill="#1C2B36" font-size="15">+</text>
+      <!-- 电机/车 -->
+      <rect x="600" y="155" width="130" height="60" rx="7" fill="#EDF3F6" stroke="#3D7A4A" stroke-width="1.6"/>
+      <text x="665" y="180" text-anchor="middle" fill="#3D7A4A" font-weight="700">电机 + 车</text>
+      <text x="665" y="198" text-anchor="middle" fill="#3D7A4A">(被控对象)</text>
+      <!-- 连线 -->
+      <line x1="140" y1="185" x2="252" y2="185" stroke="#4A5B68" stroke-width="1.6" marker-end="url(#ar)"/>
+      <text x="165" y="178" fill="#2B6E8F">x̂</text>
+      <line x1="275" y1="255" x2="272" y2="203" stroke="#C96A10" stroke-width="1.6" marker-end="url(#arA)"/>
+      <line x1="140" y1="285" x2="200" y2="285" stroke="#C96A10" stroke-width="1.6" marker-end="url(#arA)"/>
+      <line x1="288" y1="185" x2="360" y2="185" stroke="#4A5B68" stroke-width="1.6" marker-end="url(#ar)"/>
+      <line x1="450" y1="185" x2="512" y2="185" stroke="#4A5B68" stroke-width="1.6" marker-end="url(#ar)"/>
+      <text x="465" y="178" fill="#1C2B36">τ_fb</text>
+      <line x1="435" y1="255" x2="530" y2="203" stroke="#C96A10" stroke-width="1.6" marker-end="url(#arA)"/>
+      <line x1="80" y1="255" x2="80" y2="220" stroke="#C96A10" stroke-width="1.4" stroke-dasharray="0"/>
+      <line x1="548" y1="185" x2="600" y2="185" stroke="#4A5B68" stroke-width="2" marker-end="url(#ar)"/>
+      <text x="558" y="178" fill="#1C2B36" font-weight="700">τ</text>
+      <!-- 反馈回估计器 -->
+      <line x1="665" y1="215" x2="665" y2="345" stroke="#4A5B68" stroke-width="1.4"/>
+      <line x1="665" y1="345" x2="80" y2="345" stroke="#4A5B68" stroke-width="1.4"/>
+      <line x1="80" y1="345" x2="80" y2="315" stroke="#4A5B68" stroke-width="1.4" marker-end="url(#ar)"/>
+      <text x="350" y="360" text-anchor="middle" fill="#4A5B68" font-size="11.5">传感器读数 + 上一拍实际 τ（喂回估计器，延迟一拍，见 §7）</text>
+      <!-- 顶部分区标注 -->
+      <text x="405" y="140" text-anchor="middle" fill="#4A5B68" font-size="11">快回路：平衡（K 反馈，高带宽）</text>
+      <text x="435" y="335" text-anchor="middle" fill="#C96A10" font-size="11">慢回路：斜坡补偿（低带宽）</text>
+    </svg>
+    <figcaption>
+      α̂ 从两个入口进入控制律：① 经参考生成搬移 x_ref（改变"零误差"的定义）；② 经前馈算出 τ_ff（直接叠加到力矩）。
+      LQR 的 K 反馈回路完全不变（黑色主干）。两个橙色入口都在低频。
+    </figcaption>
+  </figure>
+  <p>一句话读图：<b>橙色是斜坡补偿（慢、开环性质），黑色是原有平衡回路（快、闭环反馈）</b>。α̂ 不穿过 K，所以它不改变平衡动态——这是 §5 要严格论证的"不破坏平衡"的图形直觉。</p>
+</section>
+
+<!-- ============ 3 ============ -->
+<section id="s3">
+  <h2 class="sec"><span class="no">03</span>第一件事：前馈力矩 τ<sub>ff</sub>（"折算成力"这一半）</h2>
+
+  <h3>3.1 公式与出处</h3>
+  <div class="eq key">
+    <i>τ</i><sub>ff</sub> = <i>M g r</i> · sin <i>α̂</i>
+  </div>
+  <p>这就是你直觉里的"把角度折算成力"。它的出处是坡上定点的力平衡（物理卷 §1、理论卷式 8）：重力沿坡分量 Mg·sinα 产生一个拖车的力，乘轮半径 r 得到需要在轮轴上抵消的力矩。前馈的作用是<b>开环地、即时地</b>把这份已知力矩直接送出去，不等 LQR 通过"发现车在往下滑 → 产生位置/速度误差 → 反馈纠正"这条慢链路去补——那条链路必然有稳态误差和滞后。</p>
+
+  <h3>3.2 它是力矩，直接加在 LQR 输出上</h3>
+  <p>τ<sub>ff</sub> 的量纲是力矩（N·m），与 LQR 输出 τ<sub>fb</sub> = −K·e 同量纲，所以在<b>同一个求和点</b>相加即可（框图右侧的 + 号）：</p>
+  <div class="eq">
+    <i>τ</i> = <i>τ</i><sub>fb</sub> + <i>τ</i><sub>ff</sub> = −<i>K</i>·<i>e</i> + <i>M g r</i> sin <i>α̂</i>
+  </div>
+  <p>落地时的两个换算细节：</p>
+  <ul class="plain">
+    <li><b>单轮 / 双轮：</b>τ 是作用在整车上的<b>总</b>轮力矩。若你的接口是给每个电机单独下发，平地直行时左右平分 τ/2；转向另有差速叠加。</li>
+    <li><b>力矩 → 电机指令：</b>若电机接口不是力矩而是电压/PWM，用电机模型换算 τ = K<sub>t</sub>·i、i = (V − K<sub>e</sub>ω)/R。仿真里 effort 接口直接就是力矩，无需换算。</li>
+  </ul>
+
+  <h3>3.3 你的车的数字</h3>
+  <p>M = 0.756、r = 0.0325、g = 9.8：MGR = M·g·r = <b>0.2408</b>，故 τ<sub>ff</sub> = 0.2408·sin α̂。10° 坡：τ<sub>ff</sub> = 0.2408 × 0.1736 ≈ <b>0.0418 N·m</b>——与之前多次出现的"坡上悬停力矩"完全一致。前馈把这个数在车一踏上坡的瞬间就送出去，不必等它滑下来。</p>
+
+  <div class="note">
+    <b>只做到这一步会怎样？</b>车能获得holding力矩、不至于一上坡就下滑；但由于 LQR 参考仍是 θ = 0，
+    它会把坡上自然的前倾 θ<sub>eq</sub> 当成误差去纠正——纠正动作又扰动力平衡，导致<b>稳态位置漂移或持续的姿态-位置拉锯</b>。
+    所以 §4 不是可选项。
+  </div>
+</section>
+<!-- ============ 4 ============ -->
+<section id="s4">
+  <h2 class="sec"><span class="no">04</span>第二件事：平衡点搬移 θ<sub>eq</sub>（被忽略的另一半）</h2>
+
+  <h3>4.1 为什么坡上平衡姿态不是竖直的</h3>
+  <p>物理根源在电机的<b>反作用力矩</b>（欧拉-拉格朗日卷 §5：Q<sub>θ</sub> = −τ）。你给轮子施加 τ<sub>ff</sub> 顶住坡的同时，一个大小相等、方向相反的力矩 −τ<sub>ff</sub> 作用在车体上，把车体往后掀。要抗住这个后掀，车体必须<b>前倾</b>，用重力对轮轴的力矩来平衡。前倾多少？令车体俯仰方程（理论卷 7b）在稳态成立：</p>
+  <div class="eq">
+    <i>m<sub>b</sub> g L</i> sin <i>θ</i><sub>eq</sub> = <i>τ</i><sub>eq</sub> = <i>M g r</i> sin <i>α</i>
+    &nbsp;&nbsp;⟹&nbsp;&nbsp;
+    sin <i>θ</i><sub>eq</sub> = <span class="fr"><span><i>M r</i></span><span><i>m<sub>b</sub> L</i></span></span> sin <i>α</i>
+  </div>
+  <p>你的车系数 ≈ 1，所以<b>坡多陡，车体就得前倾多少</b>。这不是控制误差，是坡上唯一的真实平衡姿态——LQR 必须被告知这一点。</p>
+
+  <h3>4.2 怎么搬：改参考，不改增益</h3>
+  <p>LQR 是个<b>调节器</b>，它的行为是"把 x 拉到参考 x<sub>ref</sub>"。搬平衡点 = 把参考里的俯仰分量从 0 改成 θ<sub>eq</sub>(α̂)：</p>
+  <div class="eq key">
+    <i>x</i><sub>ref</sub>(<i>α̂</i>) = [ <i>θ</i><sub>eq</sub>(<i>α̂</i>), &nbsp;0, &nbsp;<i>s</i><sup>*</sup>, &nbsp;<i>v</i><sup>*</sup> ]<sup>T</sup>,
+    &nbsp;&nbsp; <i>θ</i><sub>eq</sub>(<i>α̂</i>) ≈ <span class="fr"><span><i>M r</i></span><span><i>m<sub>b</sub> L</i></span></span> sin <i>α̂</i>
+  </div>
+  <p>（小角度下 θ<sub>eq</sub> ≈ sin θ<sub>eq</sub>，直接用右边的乘积即可，无需 asin——角度衔接卷 §3。s*、v* 是你想让车停的位置/巡航速度，与坡无关。）反馈误差随之变为 e = x̂ − x<sub>ref</sub>，控制律：</p>
+  <div class="eq key">
+    <i>τ</i> = <i>M g r</i> sin <i>α̂</i> &nbsp;−&nbsp; <i>K</i> ( <i>x̂</i> − <i>x</i><sub>ref</sub>(<i>α̂</i>) )
+  </div>
+
+  <h3>4.3 两半如何咬合：在真实平衡点上一切归零</h3>
+  <p>验证这个控制律的自洽性：设车正好停在坡上真实平衡态，即 x̂ = x<sub>ref</sub>（θ̂ = θ<sub>eq</sub>、v = 0、在目标位置）。代入：</p>
+  <div class="eq">
+    <i>τ</i> = <i>M g r</i> sin <i>α̂</i> − <i>K</i>·<b>0</b> = <i>τ</i><sub>eq</sub>
+  </div>
+  <div class="thm res">
+    <span class="tag">结论 4.1（两半缺一不可）</span>
+    在真实平衡点上，<b>前馈项独自提供了全部所需力矩 τ<sub>eq</sub>，而 LQR 反馈项恰好为零</b>——
+    LQR 不再需要"使劲"，因此不与保持力矩对抗。前馈负责"出力"，参考搬移负责"让 LQR 闭嘴"。
+    缺前馈：反馈项要独自扛 τ<sub>eq</sub>，必然带稳态误差；缺搬移：LQR 把 θ<sub>eq</sub> 当误差纠正，与前馈打架。
+    两者是一对，回答了你的问题——<b>不是"折算成力"就够了，还要把平衡点挪过去。</b>
+  </div>
+</section>
+
+<!-- ============ 5 ============ -->
+<section id="s5">
+  <h2 class="sec"><span class="no">05</span>为什么这样不破坏原有 LQR 平衡</h2>
+  <p>你最担心的——加了这些会不会把辛苦调好的平衡搞坏。三条论证说明不会：</p>
+
+  <h3>5.1 增益 K 一个字没动</h3>
+  <p>前馈是<b>开环</b>加法项（不含 x 的反馈路径），参考搬移只改<b>设定值</b>（不改 K）。闭环特征方程由 A − BK 决定，而 A、B、K 全部不变，所以<b>平衡回路的极点、阻尼、带宽与平地时完全相同</b>。你调好的平衡手感原样保留。</p>
+
+  <h3>5.2 线性化点虽移，动态几乎不变（K 仍然合法）</h3>
+  <p>严格说坡上应绕 (θ<sub>eq</sub>, τ<sub>eq</sub>) 重新线性化，A、B 会微变。但变化是<b>二阶小量</b>：车体回复刚度 ∝ cos θ<sub>eq</sub>，θ<sub>eq</sub> = 10° 时 cos = 0.985，只变 1.5%。为 θ = 0 设计的 K 在 θ<sub>eq</sub> = 10° 处仍然稳定、性能几乎不降。所以<b>固定 K + 搬参考</b>足够，不必做增益调度（§8 讨论何时才需要）。</p>
+
+  <h3>5.3 频带分离：斜坡补偿走低频，平衡走高频</h3>
+  <p>三个回路的时间尺度天然分层：</p>
+  <table>
+    <tr><th>回路</th><th>带宽 / 时间常数</th><th>由谁驱动</th></tr>
+    <tr><td>平衡（K 反馈 θ, θ̇）</td><td>快，几十 rad/s</td><td>不变</td></tr>
+    <tr><td>斜坡估计（KF）</td><td>慢，τ ≈ 0.14 s</td><td>α̂</td></tr>
+    <tr><td>坡本身变化</td><td>更慢（车速决定）</td><td>环境</td></tr>
+  </table>
+  <p>α̂ 只从 τ<sub>ff</sub> 和 x<sub>ref</sub> 两个<b>低频入口</b>进入，不参与高频平衡博弈。即便 α̂ 有零点几秒的滞后，最坏后果也只是上坡头那一小段前馈欠补、由快速的 LQR 反馈临时兜底——不会动摇平衡稳定性。这就是"慢回路套在快回路外面、互不干扰"的经典分层控制结构。</p>
+
+  <div class="callout">
+    <b>一个诚实的裂缝：</b>这套 LQG（EKF + LQR）不像纯 LQR 那样有保证的稳定裕度。
+    若把斜坡估计的带宽调得逼近平衡带宽（KF 的 Q、R 过于激进），两个回路频带重叠，裕度会缩水。
+    工程含义就一句：<b>斜坡估计宁慢勿快</b>——反正坡本身变化很慢，没有理由把 KF 调快。
+  </div>
+</section>
+
+<!-- ============ 6 ============ -->
+<section id="s6">
+  <h2 class="sec"><span class="no">06</span>完整控制律与伪代码</h2>
+<pre><span class="cm"># 每个控制周期（例如 1 kHz 平衡环）执行一次 </span>
+def control_step(x_hat, alpha_hat, s_target, v_target):
+    <span class="cm"># x_hat = [theta, theta_dot, s, v]，来自姿态滤波 + 里程计</span>
+    <span class="cm"># alpha_hat 来自斜坡 KF（可较慢更新，如 200 Hz，这里读最新值）</span>
+
+    <span class="cm"># ---- (A) 平衡点搬移：参考随坡移动（§4）----</span>
+    sin_theta_eq = K_EQ * sin(alpha_hat)        <span class="cm"># K_EQ = M*r/(m_b*L) ≈ 1.0</span>
+    theta_eq = sin_theta_eq                     <span class="cm"># 小角度 θ≈sinθ，或 asin() 一次</span>
+    x_ref = [theta_eq, 0.0, s_target, v_target]
+
+    <span class="cm"># ---- (B) LQR 反馈：增益 K 不变（§5.1）----</span>
+    e = [x_hat[i] - x_ref[i] for i in range(4)]
+    tau_fb = -dot(K, e)                         <span class="cm"># K 为平地设计的 1x4 增益</span>
+
+    <span class="cm"># ---- (C) 前馈力矩：折算重力沿坡分量（§3）----</span>
+    tau_ff = MGR * sin(alpha_hat)               <span class="cm"># MGR = M*g*r = 0.2408</span>
+
+    <span class="cm"># ---- (D) 合成，限幅，下发 ----</span>
+    tau = tau_fb + tau_ff
+    tau = clamp(tau, -TAU_MAX, TAU_MAX)         <span class="cm"># 电机力矩上限</span>
+
+    <span class="cm"># ---- (E) 关键：把"实际下发的总力矩"回送给斜坡 KF（§7.1）----</span>
+    slope_kf.set_last_tau(tau)                  <span class="cm"># 含前馈！延迟一拍使用</span>
+
+    return tau                                  <span class="cm"># 再按需 /2 分配到左右电机</span>
+</pre>
+  <p>与框图逐块对应：(A) 参考生成、(B) −K·e、(C) τ<sub>ff</sub>、(D) 力矩求和、(E) 回送估计器。改动量很小——在你现有的 <code class="inline">tau = -K@x</code> 基础上，只多了参考里的一个 θ<sub>eq</sub> 和一个加法项 τ<sub>ff</sub>。</p>
+
+  <div class="note">
+    <b>巡航爬坡时的补充前馈：</b>若目标是匀速上坡（v* ≠ 0）而非定点，稳态还要克服摩擦，前馈可加一项 c·v*：
+    τ<sub>ff</sub> = Mgr·sin α̂ + c·v*（c 由物理卷 §5 的多速度点辨识得到）。定点保持（v* = 0）时该项自动消失。
+  </div>
+</section>
+
+<!-- ============ 7 ============ -->
+<section id="s7">
+  <h2 class="sec"><span class="no">07</span>三个工程接缝：代数环、抗饱和、无扰切换</h2>
+
+  <h3>7.1 代数环：τ 既是输出又是估计器输入</h3>
+  <p>τ 里含 τ<sub>ff</sub>(α̂)，而斜坡 KF 的 z<sub>dyn</sub> 又拿 τ 反推 α̂——形成回路。正确接法（理论卷 §7.3）：估计器使用<b>上一控制周期实际下发的总力矩</b>（含前馈），公式本身是力矩平衡、与力矩怎么来无关，所以回路是延迟一拍的稳定回路。<b>绝不能</b>用"去掉前馈的残差力矩"去推 α̂——那会把坡度信息减掉，α̂ 塌缩到 0。伪代码 (E) 就是这个接法。</p>
+
+  <h3>7.2 抗积分饱和（若你加了积分项）</h3>
+  <p>若为消除稳态误差在 LQR 外叠加了位置/速度积分（LQI），上坡时前馈已顶住大部分重力，积分器不应再重复累积那部分——否则力矩饱和后积分继续winding，退坡时反冲。做法：把 τ<sub>ff</sub> 视为已知补偿，积分器只对<b>补偿后的残差</b>积分；力矩 clamp 触发时冻结积分（标准 anti-windup）。</p>
+
+  <h3>7.3 无扰切换：为什么这里天然平滑</h3>
+  <p>α̂ 来自 KF，本身连续无跳变（不像门限方案会突变），所以 τ<sub>ff</sub> 和 θ<sub>eq</sub> 都是平滑变化的，不会给电机指令注入阶跃。唯一要注意的是<b>启动瞬间</b>：KF 的 α̂ 初值若非当前真实坡度，前馈会有个初始误差——让 KF 先收敛几拍（P 初值给大，收敛快）或启动时 τ<sub>ff</sub> 用软启动斜坡渐入即可。</p>
+</section>
+
+<!-- ============ 8 ============ -->
+<section id="s8">
+  <h2 class="sec"><span class="no">08</span>验证实验与增益调度（进阶）</h2>
+
+  <h3>8.1 三步验证</h3>
+  <ol class="plain">
+    <li><b>只开前馈、不搬参考（复现 bug）：</b>故意先只加 τ<sub>ff</sub>、保持 θ<sub>ref</sub> = 0，上坡定点。观察到位置持续漂移或 θ 与位置的拉锯——亲眼确认"另一半"的必要性。</li>
+    <li><b>两半都开（正确）：</b>加上 θ<sub>eq</sub> 搬移，同一实验。车体应稳定前倾到 ≈ θ<sub>eq</sub>、位置无漂移、LQR 反馈项 τ<sub>fb</sub> 稳态趋近于零（把 τ<sub>fb</sub> 单独打日志，它归零就是"不打架"的铁证）。</li>
+    <li><b>接入前后对比：</b>记录接入斜坡补偿前后，上坡过程中 θ 的稳态偏差与 LQR 输出幅值。应能复现并解决你此前"LQR 与斜坡补偿对抗"的现象。</li>
+  </ol>
+
+  <h3>8.2 什么时候才需要增益调度</h3>
+  <p>§5.2 说明小坡度下固定 K 足够。当坡度大到 cos θ<sub>eq</sub> 明显偏离 1（比如 &gt; 25°，cos 掉到 0.9 以下），或对性能极致要求时，可让 K 随 α̂ 查表（增益调度）：离线为若干 α 值各解一次 LQR，运行时按 α̂ 插值。这是把"固定工作点"升级为"沿工作点族滑动"——但对平衡车常规坡度，收益通常不抵复杂度，建议先用固定 K 跑通。</p>
+</section>
+
+<!-- ============ 9 ============ -->
+<section id="s9">
+  <h2 class="sec"><span class="no">09</span>检查清单与常见误解</h2>
+  <table>
+    <tr><th>误解</th><th>纠正</th></tr>
+    <tr><td>"把 α̂ 加进状态向量配个增益"</td><td>α 是扰动不是状态，走前馈 + 参考搬移，不进反馈（§1）</td></tr>
+    <tr><td>"折算成前馈力就够了"</td><td>只是一半；不搬 θ<sub>eq</sub>，LQR 会纠正坡上自然前倾、与前馈打架（§4）</td></tr>
+    <tr><td>"要重新设计 LQR / 重调 K"</td><td>K 不动，小坡度线性化变化是二阶小量（§5.2）</td></tr>
+    <tr><td>"θ<sub>eq</sub> 是控制误差，应该消掉"</td><td>θ<sub>eq</sub> 是坡上唯一真实平衡姿态，应当作参考让车稳在那里（§4.1）</td></tr>
+    <tr><td>"估计器用 τ<sub>fb</sub> 反推 α̂"</td><td>必须用含前馈的实际总力矩，否则坡度信息被减掉（§7.1）</td></tr>
+  </table>
+  <div class="note">
+    <b>落地顺序建议：</b>① 先在平地确认原 LQR 平衡不受影响（α̂ = 0 时 τ<sub>ff</sub> = 0、θ<sub>eq</sub> = 0，控制律退化为原样）；
+    ② 用固定坡度、喂真值 α 验证前馈 + 搬移逻辑；③ 再接入斜坡 KF 的 α̂ 闭环。
+    分三步能把"控制集成"与"估计精度"两类问题解耦，出了问题好定位。
+  </div>
+</section>
+
+<footer>
+  <p>控制集成卷 · 控制律 τ = Mgr·sinα̂ − K(x̂ − x_ref(α̂)) · 参数：M=0.756、r=0.0325、g=9.8、MGR=0.2408、K_EQ≈1.0。
+  配套：理论卷 §5.3/§8（平衡解与 LQG 结构）、物理卷 §1（前馈力矩出处）、欧拉-拉格朗日卷 §5（反作用力矩 Q<sub>θ</sub>=−τ）、斜坡 KF 各卷（α̂ 来源）。</p>
+</footer>
+
+</div>
+</body>
+</html>
